@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : mer. 28 oct. 2026 00:55:38 EAT
+Date : ven. 27 nov. 2026 15:44:07 EAT
 Répertoire : /home/andrianandrainy/S5/GitHub/SprintSpringMvcMrNaina
 ==================================================
 
@@ -39,6 +39,106 @@ public class Andrana {
 }
 
 ==================================================
+FICHIER : ./app-test/src/controller/sante/PatientController.java
+==================================================
+package controller.sante;
+
+import com.example.sante.entity.Patient;
+import com.example.sante.entity.Role;
+import com.example.sante.service.PatientService;
+import com.example.sante.service.RoleService;
+import framework.annotation.Auth;
+import framework.annotation.Controller;
+import framework.annotation.Get;
+import framework.annotation.UrlMapping;
+import framework.util.ModelView;
+import framework.util.MySession;
+
+import java.util.List;
+
+@Controller
+public class PatientController {
+
+    private final PatientService patientService = new PatientService();
+    private final RoleService roleService = new RoleService();
+
+    @Get("/patient-login")
+    public ModelView showLogin() {
+        return new ModelView("patient-login.jsp");
+    }
+
+    @UrlMapping(value = "/patient-login", method = "POST")
+    public ModelView login(String username, String password, MySession session) throws Exception {
+        Patient patient = patientService.authenticate(username, password);
+        if (patient == null) {
+            ModelView mv = new ModelView("patient-login.jsp");
+            mv.addItem("erreur", "Identifiants invalides.");
+            return mv;
+        }
+
+        String roleLibelle = (patient.getRole() != null && patient.getRole().getLibelle() != null)
+                ? patient.getRole().getLibelle()
+                : "patient";
+
+        session.set("userConnected", patient.getUsername());
+        session.set("userRole", roleLibelle);
+        session.set("patientConnecte", patient);
+
+        ModelView mv = new ModelView("patient-accueil.jsp");
+        mv.addItem("patient", patient);
+        return mv;
+    }
+
+    @Get("/patient-logout")
+    public ModelView logout(MySession session) {
+        session.remove("userConnected");
+        session.remove("userRole");
+        session.remove("patientConnecte");
+
+        ModelView mv = new ModelView("patient-login.jsp");
+        mv.addItem("message", "Déconnexion réussie.");
+        return mv;
+    }
+
+    @Get("/patient-profil")
+    @Auth(key = "userConnected")
+    public ModelView profil(MySession session) {
+        ModelView mv = new ModelView("patient-profil.jsp");
+        mv.addItem("patient", session.get("patientConnecte"));
+        return mv;
+    }
+
+    @Get("/patients")
+    @Auth(key = "userRole", value = {"admin", "medecin"})
+    public ModelView listPatients() throws Exception {
+        List<Patient> patients = patientService.findAll();
+        ModelView mv = new ModelView("patient-list.jsp");
+        mv.addItem("patients", patients);
+        return mv;
+    }
+
+    @Get("/patient-form")
+    @Auth(key = "userRole", value = {"admin"})
+    public ModelView showForm() throws Exception {
+        List<Role> roles = roleService.findAll();
+        ModelView mv = new ModelView("patient-form.jsp");
+        mv.addItem("roles", roles);
+        return mv;
+    }
+
+    @UrlMapping(value = "/patient-save", method = "POST")
+    @Auth(key = "userRole", value = {"admin"})
+    public ModelView savePatient(Patient patient) throws Exception {
+        patientService.save(patient);
+        List<Patient> patients = patientService.findAll();
+        ModelView mv = new ModelView("patient-list.jsp");
+        mv.addItem("patients", patients);
+        mv.addItem("message", "Patient enregistré avec succès.");
+        return mv;
+    }
+}
+
+==================================================
 FICHIER : ./app-test/src/controller/TestController3.java
 ==================================================
 package controller;
@@ -61,7 +161,6 @@ import framework.annotation.WebApi;
 import framework.util.FileUpload;
 import framework.util.ModelView;
 import framework.annotation.Auth;
-
 import framework.annotation.UrlMapping;
 import framework.util.MySession;
 import java.util.List;
@@ -198,12 +297,13 @@ public class TestController {
     @Get("/session-remove")
     public ModelView removeSessionData(MySession session) {
         session.remove("userConnected");
+        if(session.get("userRole")!=null)session.remove("userRole");
         
         ModelView mv = new ModelView("employe-result.jsp");
         mv.addItem("message", "Voafafa ny session!");
         return mv;
     }
-
+  
     @Get("/profil-secure")
     @Auth(key = "userConnected")
     public ModelView profilSecurise() {
@@ -217,6 +317,22 @@ public class TestController {
     public ModelView dashboardAdmin() {
         ModelView mv = new ModelView("admin-dashboard.jsp");
         mv.addItem("titre", "Tableau de bord Administrateur");
+        return mv;
+    }
+
+    @Get("/login")
+    public ModelView showLogin() {
+        return new ModelView("login.jsp");
+    }
+
+    @UrlMapping(value = "/login-submit", method = "POST")
+    public ModelView processLogin(String username, String role, MySession session) {
+        // Initialisation de la session avec les clés attendues par @Auth
+        session.set("userConnected", username);
+        session.set("userRole", role);
+
+        ModelView mv = new ModelView("employe-result.jsp");
+        mv.addItem("message", "Connexion réussie en tant que : " + username + " (Rôle : " + role + ")");
         return mv;
     }
     /*
@@ -234,6 +350,26 @@ public class TestController {
 
 
 }
+
+==================================================
+FICHIER : ./app-test/WEB-INF/views/admin-dashboard.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Administration</title>
+</head>
+<body>
+    <h1>${titre}</h1>
+    <p style="color: blue;">Bienvenue sur le tableau de bord réservé aux administrateurs et superviseurs.</p>
+    <p>Rôle en session : <strong>${sessionScope.userRole}</strong></p>
+    <br>
+    <p><a href="${pageContext.request.contextPath}/session-remove">Se déconnecter</a></p>
+    <p><a href="${pageContext.request.contextPath}/employe-form">Retour au formulaire</a></p>
+</body>
+</html>
 
 ==================================================
 FICHIER : ./app-test/WEB-INF/views/employe-form.jsp
@@ -615,6 +751,222 @@ FICHIER : ./app-test/WEB-INF/views/employe-result.jsp
 </html>
 
 ==================================================
+FICHIER : ./app-test/WEB-INF/views/login.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Connexion</title>
+</head>
+<body>
+    <h1>Connexion au système</h1>
+    <form action="${pageContext.request.contextPath}/login-submit" method="post">
+        <p><label>Nom d'utilisateur : <input type="text" name="username" required></label></p>
+        <p>
+            <label>Rôle : 
+                <select name="role">
+                    <option value="ADMIN">ADMIN</option>
+                    <option value="SUPERVISEUR">SUPERVISEUR</option>
+                    <option value="USER">USER</option>
+                </select>
+            </label>
+        </p>
+        <button type="submit">Se connecter</button>
+    </form>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app-test/WEB-INF/views/patient-accueil.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Accueil Patient</title>
+</head>
+<body>
+    <h1>Bienvenue ${sessionScope.userConnected}</h1>
+    <p>Rôle : <strong>${sessionScope.userRole}</strong></p>
+    <ul>
+        <li><a href="${pageContext.request.contextPath}/patient-profil">Mon profil</a></li>
+        <li><a href="${pageContext.request.contextPath}/patients">Liste des patients (ADMIN / MEDECIN)</a></li>
+        <li><a href="${pageContext.request.contextPath}/patient-form">Ajouter un patient (ADMIN / MEDECIN)</a></li>
+        <li><a href="${pageContext.request.contextPath}/patient-logout">Se déconnecter</a></li>
+    </ul>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app-test/WEB-INF/views/patient-form.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page import="java.util.List, com.example.sante.entity.Role" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Nouveau Patient</title>
+</head>
+<body>
+    <h1>Ajouter un patient</h1>
+    <form action="${pageContext.request.contextPath}/patient-save" method="post">
+        <p><label>Nom : <input type="text" name="nom" required></label></p>
+        <p><label>Prénom : <input type="text" name="prenom" required></label></p>
+        <p><label>Âge : <input type="number" min="0" name="age" required></label></p>
+        <p><label>Téléphone : <input type="text" name="telephone"></label></p>
+        <p><label>Username : <input type="text" name="username" required></label></p>
+        <p><label>Password : <input type="password" name="password" required></label></p>
+        <p>
+            <label>Rôle :
+                <select name="role.id">
+                    <%
+                        List<Role> roles = (List<Role>) request.getAttribute("roles");
+                        if (roles != null) {
+                            for (Role r : roles) {
+                    %>
+                        <option value="<%= r.getId() %>"><%= r.getLibelle() %></option>
+                    <%
+                            }
+                        }
+                    %>
+                </select>
+            </label>
+        </p>
+        <button type="submit">Enregistrer</button>
+    </form>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app-test/WEB-INF/views/patient-list.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page import="java.util.List, com.example.sante.entity.Patient" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Liste des patients</title>
+</head>
+<body>
+    <h1>Liste des patients</h1>
+    <% if (request.getAttribute("message") != null) { %>
+        <p style="color:green;">${message}</p>
+    <% } %>
+
+    <table border="1" cellpadding="6">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Nom</th>
+                <th>Prénom</th>
+                <th>Âge</th>
+                <th>Téléphone</th>
+                <th>Username</th>
+                <th>Rôle</th>
+            </tr>
+        </thead>
+        <tbody>
+            <%
+                List<Patient> patients = (List<Patient>) request.getAttribute("patients");
+                if (patients != null) {
+                    for (Patient p : patients) {
+            %>
+            <tr>
+                <td><%= p.getId() %></td>
+                <td><%= p.getNom() %></td>
+                <td><%= p.getPrenom() %></td>
+                <td><%= p.getAge() %></td>
+                <td><%= p.getTelephone() %></td>
+                <td><%= p.getUsername() %></td>
+                <td><%= (p.getRole() != null ? p.getRole().getLibelle() : "") %></td>
+            </tr>
+            <%
+                    }
+                }
+            %>
+        </tbody>
+    </table>
+
+    <p>
+        <a href="${pageContext.request.contextPath}/patient-form">Ajouter un patient</a> |
+        <a href="${pageContext.request.contextPath}/patient-logout">Déconnexion</a>
+    </p>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app-test/WEB-INF/views/patient-login.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Connexion Patient</title>
+</head>
+<body>
+    <h1>Connexion</h1>
+    <% if (request.getAttribute("erreur") != null) { %>
+        <p style="color:red;">${erreur}</p>
+    <% } %>
+    <% if (request.getAttribute("message") != null) { %>
+        <p style="color:green;">${message}</p>
+    <% } %>
+
+    <form action="${pageContext.request.contextPath}/patient-login" method="post">
+        <p><label>Nom d'utilisateur : <input type="text" name="username" required></label></p>
+        <p><label>Mot de passe : <input type="password" name="password" required></label></p>
+        <button type="submit">Se connecter</button>
+    </form>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app-test/WEB-INF/views/patient-profil.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Profil Patient</title>
+</head>
+<body>
+    <h1>Mon Profil</h1>
+    <p>Nom complet : ${patient.nom} ${patient.prenom}</p>
+    <p>Âge : ${patient.age}</p>
+    <p>Téléphone : ${patient.telephone}</p>
+    <p>Rôle : ${patient.role.libelle}</p>
+    <p><a href="${pageContext.request.contextPath}/patient-logout">Déconnexion</a></p>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app-test/WEB-INF/views/profil.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Espace Sécurisé</title>
+</head>
+<body>
+    <h1>Espace Sécurisé</h1>
+    <p style="color: green;">${message}</p>
+    <p>Utilisateur connecté : <strong>${sessionScope.userConnected}</strong></p>
+    <br>
+    <p><a href="${pageContext.request.contextPath}/session-remove">Se déconnecter</a></p>
+    <p><a href="${pageContext.request.contextPath}/employe-form">Retour au formulaire</a></p>
+</body>
+</html>
+
+==================================================
 FICHIER : ./app-test/WEB-INF/views/result-upload.jsp
 ==================================================
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
@@ -743,6 +1095,192 @@ FICHIER : ./spring0/out
 
 
 ==================================================
+FICHIER : ./spring0/src/com/example/sante/entity/Patient.java
+==================================================
+package com.example.sante.entity;
+
+public class Patient {
+    private int id;
+    private String nom;
+    private String prenom;
+    private int age;
+    private String telephone;
+    private String username;
+    private String password;
+    private Role role; // Relation ManyToOne vers Role
+
+    public Patient() {
+    }
+
+    public int getId() { return id; }
+    public void setId(int id) { this.id = id; }
+
+    public String getNom() { return nom; }
+    public void setNom(String nom) { this.nom = nom; }
+
+    public String getPrenom() { return prenom; }
+    public void setPrenom(String prenom) { this.prenom = prenom; }
+
+    public int getAge() { return age; }
+    public void setAge(int age) { this.age = age; }
+
+    public String getTelephone() { return telephone; }
+    public void setTelephone(String telephone) { this.telephone = telephone; }
+
+    public String getUsername() { return username; }
+    public void setUsername(String username) { this.username = username; }
+
+    public String getPassword() { return password; }
+    public void setPassword(String password) { this.password = password; }
+
+    public Role getRole() { return role; }
+    public void setRole(Role role) { this.role = role; }
+}
+
+==================================================
+FICHIER : ./spring0/src/com/example/sante/entity/Role.java
+==================================================
+package com.example.sante.entity;
+public class Role
+{
+    private int id ;
+    private String libelle;
+    public int getId() {
+        return id;
+    }
+    public void setId(int id) {
+        this.id = id;
+    }
+    public String getLibelle() {
+        return libelle;
+    }
+    public void setLibelle(String libelle) {
+        this.libelle = libelle;
+    }
+}
+
+
+==================================================
+FICHIER : ./spring0/src/com/example/sante/service/PatientService.java
+==================================================
+package com.example.sante.service;
+
+import com.example.sante.entity.Patient;
+import com.example.sante.entity.Role;
+import framework.util.DatabaseConnection;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+
+public class PatientService {
+
+    public Patient authenticate(String username, String password) throws SQLException {
+        String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
+                     "FROM patient p " +
+                     "LEFT JOIN role r ON p.role = r.id " +
+                     "WHERE p.username = ? AND p.password = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, username);
+            stmt.setString(2, password);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    return mapRow(rs);
+                }
+            }
+        }
+        return null;
+    }
+
+    public List<Patient> findAll() throws SQLException {
+        List<Patient> patients = new ArrayList<>();
+        String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
+                     "FROM patient p " +
+                     "LEFT JOIN role r ON p.role = r.id " +
+                     "ORDER BY p.id DESC";
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                patients.add(mapRow(rs));
+            }
+        }
+        return patients;
+    }
+
+    public void save(Patient patient) throws SQLException {
+        String sql = "INSERT INTO patient (nom, prenom, age, telephone, username, password, role) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, patient.getNom());
+            stmt.setString(2, patient.getPrenom());
+            stmt.setInt(3, patient.getAge());
+            stmt.setString(4, (patient.getTelephone() == null || patient.getTelephone().trim().isEmpty())
+                    ? null : patient.getTelephone().trim());
+            stmt.setString(5, patient.getUsername());
+            stmt.setString(6, patient.getPassword());
+
+            int roleId = (patient.getRole() != null && patient.getRole().getId() > 0)
+                    ? patient.getRole().getId()
+                    : 3;
+            stmt.setInt(7, roleId);
+            stmt.executeUpdate();
+        }
+    }
+
+    private Patient mapRow(ResultSet rs) throws SQLException {
+        Patient p = new Patient();
+        p.setId(rs.getInt("id"));
+        p.setNom(rs.getString("nom"));
+        p.setPrenom(rs.getString("prenom"));
+        p.setAge(rs.getInt("age"));
+        p.setTelephone(rs.getString("telephone"));
+        p.setUsername(rs.getString("username"));
+        p.setPassword(rs.getString("password"));
+
+        Role r = new Role();
+        r.setId(rs.getInt("r_id"));
+        r.setLibelle(rs.getString("r_libelle"));
+        p.setRole(r);
+
+        return p;
+    }
+}
+
+==================================================
+FICHIER : ./spring0/src/com/example/sante/service/RoleService.java
+==================================================
+package com.example.sante.service;
+
+import com.example.sante.entity.Role;
+import framework.util.DatabaseConnection;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+
+public class RoleService {
+
+    public List<Role> findAll() throws SQLException {
+        List<Role> roles = new ArrayList<>();
+        String sql = "SELECT id, libelle FROM role ORDER BY id ASC";
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                Role r = new Role();
+                r.setId(rs.getInt("id"));
+                r.setLibelle(rs.getString("libelle"));
+                roles.add(r);
+            }
+        }
+        return roles;
+    }
+}
+
+==================================================
 FICHIER : ./spring0/src/framework/annotation/Auth.java
 ==================================================
 package framework.annotation;
@@ -752,7 +1290,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-@Target(ElementType.TYPE)
+@Target({ElementType.TYPE,ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Auth
 {
@@ -1180,8 +1718,8 @@ import java.sql.SQLException;
 public class DatabaseConnection {
 
     private static final String URL = "jdbc:mysql://localhost:3306/devdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC";
-    private static final String USER = "admin";
-    private static final String PASSWORD = "admin123";
+    private static final String USER = "root";
+    private static final String PASSWORD = "ChangeMoi_MysqlRoot_2026";
 
     static {
         try {

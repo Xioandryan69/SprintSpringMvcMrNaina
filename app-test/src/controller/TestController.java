@@ -148,7 +148,7 @@ public class TestController {
         mv.addItem("message", "Voafafa ny session!");
         return mv;
     }
-
+  
     @Get("/profil-secure")
     @Auth(key = "userConnected")
     public ModelView profilSecurise() {
