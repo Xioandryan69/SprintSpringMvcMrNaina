@@ -23,7 +23,12 @@ find . \
         -name "*.css" -o \
         -name "*.js" -o \
         -name "*.properties" -o \
-        -name "*.txt" \
+        -name "*.txt" -o\
+        -name "*.txt" -o\
+        -name "*.md" -o\
+        -name "*.php" -o\
+        -name "*.sh" -o\
+        -name ".htaccess" \
     \) \
     -type f | sort | while read file
 do
