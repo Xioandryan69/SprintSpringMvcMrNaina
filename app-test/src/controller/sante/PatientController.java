@@ -8,6 +8,7 @@ import framework.annotation.Auth;
 import framework.annotation.Controller;
 import framework.annotation.Get;
 import framework.annotation.UrlMapping;
+import framework.annotation.WebApi;
 import framework.util.ModelView;
 import framework.util.MySession;
 
@@ -66,7 +67,7 @@ public class PatientController {
     }
 
     @Get("/patients")
-    @Auth(key = "userRole", value = {"admin", "medecin"})
+    @Auth(key = "userRole", value = { "admin", "medecin" })
     public ModelView listPatients() throws Exception {
         List<Patient> patients = patientService.findAll();
         ModelView mv = new ModelView("patient-list.jsp");
@@ -75,7 +76,7 @@ public class PatientController {
     }
 
     @Get("/patient-form")
-    @Auth(key = "userRole", value = {"admin"})
+    @Auth(key = "userRole", value = { "admin" })
     public ModelView showForm() throws Exception {
         List<Role> roles = roleService.findAll();
         ModelView mv = new ModelView("patient-form.jsp");
@@ -84,7 +85,7 @@ public class PatientController {
     }
 
     @UrlMapping(value = "/patient-save", method = "POST")
-    @Auth(key = "userRole", value = {"admin"})
+    @Auth(key = "userRole", value = { "admin" })
     public ModelView savePatient(Patient patient) throws Exception {
         patientService.save(patient);
         List<Patient> patients = patientService.findAll();
@@ -92,5 +93,24 @@ public class PatientController {
         mv.addItem("patients", patients);
         mv.addItem("message", "Patient enregistré avec succès.");
         return mv;
+    }
+
+    @UrlMapping(value = "/patient-delete", method = "POST")
+    @Auth(key = "userRole", value = { "admin" })
+    public ModelView deletePatient(int id) throws Exception {
+        boolean deleted = patientService.delete(id);
+        List<Patient> patients = patientService.findAll();
+        ModelView mv = new ModelView("patient-list.jsp");
+        mv.addItem("patients", patients);
+        mv.addItem("message", deleted
+                ? "Patient #" + id + " et son QR code supprimés."
+                : "Aucun patient trouvé avec l'ID #" + id + ".");
+        return mv;
+    }
+
+    @Get("/api/patients")
+    @WebApi
+    public List<Patient> getAll() throws Exception {
+        return patientService.findAll();
     }
 }

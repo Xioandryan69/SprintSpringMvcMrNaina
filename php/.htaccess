@@ -1,0 +1,4 @@
+RewriteEngine On
+
+# Redirige /id/patient/123 vers qr.php?id=123
+RewriteRule ^id/patient/([0-9]+)/?$ qr.php?id=$1 [L,QSA]

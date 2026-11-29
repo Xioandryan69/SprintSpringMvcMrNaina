@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 27 nov. 2026 15:59:33 EAT
+Date : dim. 29 nov. 2026 22:00:52 EAT
 Répertoire : /home/andrianandrainy/S5/GitHub/SprintSpringMvcMrNaina
 ==================================================
 
@@ -51,6 +51,7 @@ import framework.annotation.Auth;
 import framework.annotation.Controller;
 import framework.annotation.Get;
 import framework.annotation.UrlMapping;
+import framework.annotation.WebApi;
 import framework.util.ModelView;
 import framework.util.MySession;
 
@@ -109,7 +110,7 @@ public class PatientController {
     }
 
     @Get("/patients")
-    @Auth(key = "userRole", value = {"admin", "medecin"})
+    @Auth(key = "userRole", value = { "admin", "medecin" })
     public ModelView listPatients() throws Exception {
         List<Patient> patients = patientService.findAll();
         ModelView mv = new ModelView("patient-list.jsp");
@@ -118,7 +119,7 @@ public class PatientController {
     }
 
     @Get("/patient-form")
-    @Auth(key = "userRole", value = {"admin"})
+    @Auth(key = "userRole", value = { "admin" })
     public ModelView showForm() throws Exception {
         List<Role> roles = roleService.findAll();
         ModelView mv = new ModelView("patient-form.jsp");
@@ -127,7 +128,7 @@ public class PatientController {
     }
 
     @UrlMapping(value = "/patient-save", method = "POST")
-    @Auth(key = "userRole", value = {"admin"})
+    @Auth(key = "userRole", value = { "admin" })
     public ModelView savePatient(Patient patient) throws Exception {
         patientService.save(patient);
         List<Patient> patients = patientService.findAll();
@@ -135,6 +136,25 @@ public class PatientController {
         mv.addItem("patients", patients);
         mv.addItem("message", "Patient enregistré avec succès.");
         return mv;
+    }
+
+    @UrlMapping(value = "/patient-delete", method = "POST")
+    @Auth(key = "userRole", value = { "admin" })
+    public ModelView deletePatient(int id) throws Exception {
+        boolean deleted = patientService.delete(id);
+        List<Patient> patients = patientService.findAll();
+        ModelView mv = new ModelView("patient-list.jsp");
+        mv.addItem("patients", patients);
+        mv.addItem("message", deleted
+                ? "Patient #" + id + " et son QR code supprimés."
+                : "Aucun patient trouvé avec l'ID #" + id + ".");
+        return mv;
+    }
+
+    @Get("/api/patients")
+    @WebApi
+    public List<Patient> getAll() throws Exception {
+        return patientService.findAll();
     }
 }
 
@@ -1167,6 +1187,7 @@ package com.example.sante.service;
 
 import com.example.sante.entity.Patient;
 import com.example.sante.entity.Role;
+import com.example.sante.util.QrCodeManager;
 import framework.util.DatabaseConnection;
 
 import java.sql.*;
@@ -1186,7 +1207,28 @@ public class PatientService {
             stmt.setString(2, password);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    return mapRow(rs);
+                    Patient p = mapRow(rs);
+                    ensureQrCodeSilently(p);
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    public Patient findById(int id) throws SQLException {
+        String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
+                     "FROM patient p " +
+                     "LEFT JOIN role r ON p.role = r.id " +
+                     "WHERE p.id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, id);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    Patient p = mapRow(rs);
+                    ensureQrCodeSilently(p);
+                    return p;
                 }
             }
         }
@@ -1203,7 +1245,9 @@ public class PatientService {
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
-                patients.add(mapRow(rs));
+                Patient p = mapRow(rs);
+                ensureQrCodeSilently(p);
+                patients.add(p);
             }
         }
         return patients;
@@ -1213,7 +1257,7 @@ public class PatientService {
         String sql = "INSERT INTO patient (nom, prenom, age, telephone, username, password, role) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?)";
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+             PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setString(1, patient.getNom());
             stmt.setString(2, patient.getPrenom());
             stmt.setInt(3, patient.getAge());
@@ -1227,6 +1271,50 @@ public class PatientService {
                     : 3;
             stmt.setInt(7, roleId);
             stmt.executeUpdate();
+
+            try (ResultSet keys = stmt.getGeneratedKeys()) {
+                if (keys.next()) {
+                    patient.setId(keys.getInt(1));
+                }
+            }
+        }
+
+        if (patient.getId() > 0) {
+            ensureQrCodeSilently(patient);
+        }
+    }
+
+    public boolean delete(int id) throws SQLException {
+        String sql = "DELETE FROM patient WHERE id = ?";
+        boolean deleted;
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, id);
+            deleted = stmt.executeUpdate() > 0;
+        }
+
+        if (deleted) {
+            try {
+                QrCodeManager.deletePatientQrCode(id);
+            } catch (Exception e) {
+                System.err.println("[PatientService] Impossible de supprimer le QR code du patient " + id + " : " + e.getMessage());
+            }
+        }
+        return deleted;
+    }
+
+    private void ensureQrCodeSilently(Patient p) {
+        if (p == null || p.getId() <= 0) {
+            return;
+        }
+        try {
+            String nom = p.getNom() != null ? p.getNom() : "";
+            String prenom = p.getPrenom() != null ? p.getPrenom() : "";
+            String user = p.getUsername() != null ? p.getUsername() : "";
+            String content = "PATIENT:" + p.getId() + "|" + nom + " " + prenom + "|user=" + user;
+            QrCodeManager.ensurePatientQrCodeExists(p.getId(), content);
+        } catch (Exception e) {
+            System.err.println("[PatientService] Impossible de générer le QR code du patient " + p.getId() + " : " + e.getMessage());
         }
     }
 
@@ -1277,6 +1365,206 @@ public class RoleService {
             }
         }
         return roles;
+    }
+}
+
+==================================================
+FICHIER : ./spring0/src/com/example/sante/util/QrCodeManager.java
+==================================================
+package com.example.sante.util;
+
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.util.List;
+
+public class QrCodeManager {
+
+    // Dossier racine choisi (à adapter selon votre dossier web ou local)
+    private static final String BASE_DIR = "/home/andrianandrainy/temp/qrcode-data";
+
+    // Chemin patient : [BASE_DIR]/patient/<idPatient>/qrcoxe/exame/<idPatient>-qrcode.jpeg
+    public static Path getQrCodePath(int idPatient) {
+        return Paths.get(
+                BASE_DIR,
+                "patient",
+                String.valueOf(idPatient),
+                "qrcoxe",
+                "exame",
+                idPatient + "-qrcode.jpeg"
+        );
+    }
+
+    // Chemin employé : [BASE_DIR]/employe/<idEmploye>/qrcode/<idEmploye>-qrcode.jpeg
+    public static Path getEmployeQrCodePath(int idEmploye) {
+        return Paths.get(
+                BASE_DIR,
+                "employe",
+                String.valueOf(idEmploye),
+                "qrcode",
+                idEmploye + "-qrcode.jpeg"
+        );
+    }
+
+    // Génère ou écrase l'image JPEG d'un patient (100% JDK standard)
+    public static Path generatePatientQrCode(int idPatient, String content) throws Exception {
+        Path targetFile = getQrCodePath(idPatient);
+        writeMatrixImage(targetFile, "PATIENT #" + idPatient, content);
+        return targetFile;
+    }
+
+    // Crée le QR code du patient UNIQUEMENT s'il n'existe pas encore
+    public static Path ensurePatientQrCodeExists(int idPatient, String content) throws Exception {
+        Path targetFile = getQrCodePath(idPatient);
+        if (Files.notExists(targetFile)) {
+            return generatePatientQrCode(idPatient, content);
+        }
+        return targetFile;
+    }
+
+    // Supprime le QR code d'un patient (et les dossiers parents vides jusqu'à BASE_DIR)
+    public static boolean deletePatientQrCode(int idPatient) throws Exception {
+        Path targetFile = getQrCodePath(idPatient);
+        boolean deleted = Files.deleteIfExists(targetFile);
+        deleteEmptyParentsUpToBase(targetFile.getParent());
+        return deleted;
+    }
+
+    // Génère le QR code d'un employé s'il n'existe pas encore
+    public static Path ensureEmployeQrCodeExists(int idEmploye, String content) throws Exception {
+        Path targetFile = getEmployeQrCodePath(idEmploye);
+        if (Files.notExists(targetFile)) {
+            writeMatrixImage(targetFile, "EMPLOYE #" + idEmploye, content);
+        }
+        return targetFile;
+    }
+
+    // Procédure pour générer un code pour chaque employé de la liste
+    public static void generateQrCodesForEmployes(List<?> employes) throws Exception {
+        if (employes == null) {
+            return;
+        }
+        int index = 1;
+        for (Object emp : employes) {
+            if (emp == null) {
+                continue;
+            }
+            Integer id = extractIdIfPresent(emp);
+            int targetId = (id != null && id > 0) ? id : index;
+            ensureEmployeQrCodeExists(targetId, "EMPLOYE:" + targetId + "|" + emp.toString());
+            index++;
+        }
+    }
+
+    // Génère une image JPEG 300x300 avec motif matriciel déterministe basé sur SHA-256 + marqueurs d'alignement
+    private static void writeMatrixImage(Path targetFile, String header, String content) throws Exception {
+        Files.createDirectories(targetFile.getParent());
+
+        String payload = (content != null) ? content : "";
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] digest = md.digest((header + "|" + payload).getBytes(StandardCharsets.UTF_8));
+
+        int width = 300;
+        int height = 300;
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+
+        // Fond blanc
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, width, height);
+
+        // Zone de grille (21x21 cellules)
+        int gridSize = 21;
+        int cellSize = 10;
+        int offsetX = 45;
+        int offsetY = 25;
+
+        g.setColor(Color.BLACK);
+        for (int row = 0; row < gridSize; row++) {
+            for (int col = 0; col < gridSize; col++) {
+                boolean fill = isFinderPattern(row, col, gridSize)
+                        || isBitSetFromDigest(digest, row * gridSize + col);
+                if (fill) {
+                    g.fillRect(offsetX + col * cellSize, offsetY + row * cellSize, cellSize, cellSize);
+                }
+            }
+        }
+
+        // Légende en bas de l'image
+        g.setColor(Color.BLACK);
+        g.setFont(new Font("SansSerif", Font.BOLD, 12));
+        g.drawString(header, 15, 258);
+
+        g.setFont(new Font("Monospaced", Font.PLAIN, 10));
+        String shortPayload = payload.length() > 42 ? payload.substring(0, 42) + "..." : payload;
+        g.drawString(shortPayload, 15, 276);
+
+        g.dispose();
+        ImageIO.write(image, "JPEG", targetFile.toFile());
+    }
+
+    private static boolean isFinderPattern(int row, int col, int size) {
+        // Coin supérieur gauche, supérieur droit, inférieur gauche (7x7)
+        boolean topLeft = row < 7 && col < 7;
+        boolean topRight = row < 7 && col >= size - 7;
+        boolean bottomLeft = row >= size - 7 && col < 7;
+
+        if (!topLeft && !topRight && !bottomLeft) {
+            return false;
+        }
+
+        int r = topLeft ? row : (bottomLeft ? row - (size - 7) : row);
+        int c = topRight ? col - (size - 7) : col;
+
+        boolean border = r == 0 || r == 6 || c == 0 || c == 6;
+        boolean center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        return border || center;
+    }
+
+    private static boolean isBitSetFromDigest(byte[] digest, int bitIndex) {
+        int byteIndex = (bitIndex / 8) % digest.length;
+        int bitInByte = bitIndex % 8;
+        return ((digest[byteIndex] >> bitInByte) & 1) == 1;
+    }
+
+    private static Integer extractIdIfPresent(Object obj) {
+        try {
+            var method = obj.getClass().getMethod("getId");
+            Object val = method.invoke(obj);
+            if (val instanceof Number) {
+                return ((Number) val).intValue();
+            }
+        } catch (Exception ignored) {
+            // Si l'objet est une String ou n'a pas getId(), on utilise l'index
+        }
+        return null;
+    }
+
+    private static void deleteEmptyParentsUpToBase(Path dir) {
+        Path basePath = Paths.get(BASE_DIR).normalize();
+        while (dir != null) {
+            Path normalizedDir = dir.normalize();
+            if (normalizedDir.equals(basePath) || !normalizedDir.startsWith(basePath)) {
+                break;
+            }
+            try {
+                if (Files.isDirectory(normalizedDir) && Files.list(normalizedDir).findAny().isEmpty()) {
+                    Files.deleteIfExists(normalizedDir);
+                    dir = normalizedDir.getParent();
+                } else {
+                    break;
+                }
+            } catch (Exception e) {
+                break;
+            }
+        }
     }
 }
 
