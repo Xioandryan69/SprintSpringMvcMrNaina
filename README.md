@@ -32,8 +32,8 @@ andrianandrainy@andrianandrainy-HP-EliteBook-830-G6:~/S5/GitHub/SprintSpringMvcM
 
 ```
 
-    liste de tous les employes 
-    pour chaque employes genere un code gr
+    liste de tous les patients 
+    pour chaque patients  genere un code gr
     -choisir un dossier comme par exemple [chemin de dossier que l on veut/patient/idpatient/qrcoxe/exame/idpatient-qrcode.jpeg]
 
     il faut generer une procedur pour que a chaque patient = qrcode 

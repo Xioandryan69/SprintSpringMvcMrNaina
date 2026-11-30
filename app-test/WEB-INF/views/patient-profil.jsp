@@ -12,5 +12,13 @@
     <p>Téléphone : ${patient.telephone}</p>
     <p>Rôle : ${patient.role.libelle}</p>
     <p><a href="${pageContext.request.contextPath}/patient-logout">Déconnexion</a></p>
+    <p>
+    QR Code :
+    <a href="http://localhost:8000/id/patient/${patient.id}" target="_blank">
+        <img src="http://localhost:8000/id/patient/${patient.id}"
+             alt="QR Code Patient #${patient.id}"
+             width="120" height="120" />
+    </a>
+</p>
 </body>
 </html>

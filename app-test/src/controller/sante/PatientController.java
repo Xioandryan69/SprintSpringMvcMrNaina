@@ -94,8 +94,8 @@ public class PatientController {
         mv.addItem("message", "Patient enregistré avec succès.");
         return mv;
     }
-
     @UrlMapping(value = "/patient-delete", method = "POST")
+
     @Auth(key = "userRole", value = { "admin" })
     public ModelView deletePatient(int id) throws Exception {
         boolean deleted = patientService.delete(id);

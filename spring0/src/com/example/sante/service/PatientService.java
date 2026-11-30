@@ -13,11 +13,11 @@ public class PatientService {
 
     public Patient authenticate(String username, String password) throws SQLException {
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
-                     "FROM patient p " +
-                     "LEFT JOIN role r ON p.role = r.id " +
-                     "WHERE p.username = ? AND p.password = ?";
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "WHERE p.username = ? AND p.password = ?";
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, username);
             stmt.setString(2, password);
             try (ResultSet rs = stmt.executeQuery()) {
@@ -33,11 +33,11 @@ public class PatientService {
 
     public Patient findById(int id) throws SQLException {
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
-                     "FROM patient p " +
-                     "LEFT JOIN role r ON p.role = r.id " +
-                     "WHERE p.id = ?";
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "WHERE p.id = ?";
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -53,12 +53,12 @@ public class PatientService {
     public List<Patient> findAll() throws SQLException {
         List<Patient> patients = new ArrayList<>();
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
-                     "FROM patient p " +
-                     "LEFT JOIN role r ON p.role = r.id " +
-                     "ORDER BY p.id DESC";
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "ORDER BY p.id DESC";
         try (Connection conn = DatabaseConnection.getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 Patient p = mapRow(rs);
                 ensureQrCodeSilently(p);
@@ -70,14 +70,15 @@ public class PatientService {
 
     public void save(Patient patient) throws SQLException {
         String sql = "INSERT INTO patient (nom, prenom, age, telephone, username, password, role) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?)";
+                "VALUES (?, ?, ?, ?, ?, ?, ?)";
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setString(1, patient.getNom());
             stmt.setString(2, patient.getPrenom());
             stmt.setInt(3, patient.getAge());
             stmt.setString(4, (patient.getTelephone() == null || patient.getTelephone().trim().isEmpty())
-                    ? null : patient.getTelephone().trim());
+                    ? null
+                    : patient.getTelephone().trim());
             stmt.setString(5, patient.getUsername());
             stmt.setString(6, patient.getPassword());
 
@@ -103,7 +104,7 @@ public class PatientService {
         String sql = "DELETE FROM patient WHERE id = ?";
         boolean deleted;
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
             deleted = stmt.executeUpdate() > 0;
         }
@@ -112,7 +113,8 @@ public class PatientService {
             try {
                 QrCodeManager.deletePatientQrCode(id);
             } catch (Exception e) {
-                System.err.println("[PatientService] Impossible de supprimer le QR code du patient " + id + " : " + e.getMessage());
+                System.err.println("[PatientService] Impossible de supprimer le QR code du patient " + id + " : "
+                        + e.getMessage());
             }
         }
         return deleted;
@@ -123,13 +125,11 @@ public class PatientService {
             return;
         }
         try {
-            String nom = p.getNom() != null ? p.getNom() : "";
-            String prenom = p.getPrenom() != null ? p.getPrenom() : "";
-            String user = p.getUsername() != null ? p.getUsername() : "";
-            String content = "PATIENT:" + p.getId() + "|" + nom + " " + prenom + "|user=" + user;
+            String content = QrCodeManager.formatPatientQrContent(p.getId(), p.getNom(), p.getPrenom());
             QrCodeManager.ensurePatientQrCodeExists(p.getId(), content);
         } catch (Exception e) {
-            System.err.println("[PatientService] Impossible de générer le QR code du patient " + p.getId() + " : " + e.getMessage());
+            System.err.println("[PatientService] Impossible de générer le QR code du patient " + p.getId() + " : "
+                    + e.getMessage());
         }
     }
 
