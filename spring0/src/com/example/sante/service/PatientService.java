@@ -2,6 +2,7 @@ package com.example.sante.service;
 
 import com.example.sante.entity.Patient;
 import com.example.sante.entity.Role;
+import com.example.sante.util.QrCodeManager;
 import framework.util.DatabaseConnection;
 
 import java.sql.*;
@@ -12,16 +13,37 @@ public class PatientService {
 
     public Patient authenticate(String username, String password) throws SQLException {
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
-                     "FROM patient p " +
-                     "LEFT JOIN role r ON p.role = r.id " +
-                     "WHERE p.username = ? AND p.password = ?";
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "WHERE p.username = ? AND p.password = ?";
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, username);
             stmt.setString(2, password);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    return mapRow(rs);
+                    Patient p = mapRow(rs);
+                    ensureQrCodeSilently(p);
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    public Patient findById(int id) throws SQLException {
+        String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "WHERE p.id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, id);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    Patient p = mapRow(rs);
+                    ensureQrCodeSilently(p);
+                    return p;
                 }
             }
         }
@@ -31,14 +53,16 @@ public class PatientService {
     public List<Patient> findAll() throws SQLException {
         List<Patient> patients = new ArrayList<>();
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
-                     "FROM patient p " +
-                     "LEFT JOIN role r ON p.role = r.id " +
-                     "ORDER BY p.id DESC";
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "ORDER BY p.id DESC";
         try (Connection conn = DatabaseConnection.getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
-                patients.add(mapRow(rs));
+                Patient p = mapRow(rs);
+                ensureQrCodeSilently(p);
+                patients.add(p);
             }
         }
         return patients;
@@ -46,14 +70,15 @@ public class PatientService {
 
     public void save(Patient patient) throws SQLException {
         String sql = "INSERT INTO patient (nom, prenom, age, telephone, username, password, role) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?)";
+                "VALUES (?, ?, ?, ?, ?, ?, ?)";
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setString(1, patient.getNom());
             stmt.setString(2, patient.getPrenom());
             stmt.setInt(3, patient.getAge());
             stmt.setString(4, (patient.getTelephone() == null || patient.getTelephone().trim().isEmpty())
-                    ? null : patient.getTelephone().trim());
+                    ? null
+                    : patient.getTelephone().trim());
             stmt.setString(5, patient.getUsername());
             stmt.setString(6, patient.getPassword());
 
@@ -62,6 +87,49 @@ public class PatientService {
                     : 3;
             stmt.setInt(7, roleId);
             stmt.executeUpdate();
+
+            try (ResultSet keys = stmt.getGeneratedKeys()) {
+                if (keys.next()) {
+                    patient.setId(keys.getInt(1));
+                }
+            }
+        }
+
+        if (patient.getId() > 0) {
+            ensureQrCodeSilently(patient);
+        }
+    }
+
+    public boolean delete(int id) throws SQLException {
+        String sql = "DELETE FROM patient WHERE id = ?";
+        boolean deleted;
+        try (Connection conn = DatabaseConnection.getConnection();
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, id);
+            deleted = stmt.executeUpdate() > 0;
+        }
+
+        if (deleted) {
+            try {
+                QrCodeManager.deletePatientQrCode(id);
+            } catch (Exception e) {
+                System.err.println("[PatientService] Impossible de supprimer le QR code du patient " + id + " : "
+                        + e.getMessage());
+            }
+        }
+        return deleted;
+    }
+
+    private void ensureQrCodeSilently(Patient p) {
+        if (p == null || p.getId() <= 0) {
+            return;
+        }
+        try {
+            String content = QrCodeManager.formatPatientQrContent(p.getId(), p.getNom(), p.getPrenom());
+            QrCodeManager.ensurePatientQrCodeExists(p.getId(), content);
+        } catch (Exception e) {
+            System.err.println("[PatientService] Impossible de générer le QR code du patient " + p.getId() + " : "
+                    + e.getMessage());
         }
     }
 

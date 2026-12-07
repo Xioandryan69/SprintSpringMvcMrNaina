@@ -1,9 +1,30 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 27 nov. 2026 15:59:33 EAT
+Date : lun. 30 nov. 2026 10:32:47 EAT
 Répertoire : /home/andrianandrainy/S5/GitHub/SprintSpringMvcMrNaina
 ==================================================
 
+
+==================================================
+FICHIER : ./app-test/compile.sh
+==================================================
+#!/bin/bash
+TOMCAT_SOURCE="/home/andrianandrainy/S5/Mr Aina & Mr Rindra/apache-tomcat-11.0.21"
+# creer le dossier out 
+# compiler les classes java
+rm -rf WEB-INF/classes/*
+mkdir -p WEB-INF/classes
+javac -parameters -cp "lib/*:WEB-INF/lib/*" -d WEB-INF/classes $(find . -name "*.java")
+
+# Deployer vers tomcat # stop tomcat
+"$TOMCAT_SOURCE/bin/shutdown.sh"
+
+# supprime ancien déploiement
+cp -r ../app-test "$TOMCAT_SOURCE/webapps/"
+
+"$TOMCAT_SOURCE/bin/startup.sh"
+
+echo "http://localhost:8080/app-test/"
 
 ==================================================
 FICHIER : ./app-test/src/controller1/TestController4.java
@@ -51,6 +72,7 @@ import framework.annotation.Auth;
 import framework.annotation.Controller;
 import framework.annotation.Get;
 import framework.annotation.UrlMapping;
+import framework.annotation.WebApi;
 import framework.util.ModelView;
 import framework.util.MySession;
 
@@ -109,7 +131,7 @@ public class PatientController {
     }
 
     @Get("/patients")
-    @Auth(key = "userRole", value = {"admin", "medecin"})
+    @Auth(key = "userRole", value = { "admin", "medecin" })
     public ModelView listPatients() throws Exception {
         List<Patient> patients = patientService.findAll();
         ModelView mv = new ModelView("patient-list.jsp");
@@ -118,7 +140,7 @@ public class PatientController {
     }
 
     @Get("/patient-form")
-    @Auth(key = "userRole", value = {"admin"})
+    @Auth(key = "userRole", value = { "admin" })
     public ModelView showForm() throws Exception {
         List<Role> roles = roleService.findAll();
         ModelView mv = new ModelView("patient-form.jsp");
@@ -127,7 +149,7 @@ public class PatientController {
     }
 
     @UrlMapping(value = "/patient-save", method = "POST")
-    @Auth(key = "userRole", value = {"admin"})
+    @Auth(key = "userRole", value = { "admin" })
     public ModelView savePatient(Patient patient) throws Exception {
         patientService.save(patient);
         List<Patient> patients = patientService.findAll();
@@ -135,6 +157,25 @@ public class PatientController {
         mv.addItem("patients", patients);
         mv.addItem("message", "Patient enregistré avec succès.");
         return mv;
+    }
+    @UrlMapping(value = "/patient-delete", method = "POST")
+
+    @Auth(key = "userRole", value = { "admin" })
+    public ModelView deletePatient(int id) throws Exception {
+        boolean deleted = patientService.delete(id);
+        List<Patient> patients = patientService.findAll();
+        ModelView mv = new ModelView("patient-list.jsp");
+        mv.addItem("patients", patients);
+        mv.addItem("message", deleted
+                ? "Patient #" + id + " et son QR code supprimés."
+                : "Aucun patient trouvé avec l'ID #" + id + ".");
+        return mv;
+    }
+
+    @Get("/api/patients")
+    @WebApi
+    public List<Patient> getAll() throws Exception {
+        return patientService.findAll();
     }
 }
 
@@ -845,59 +886,89 @@ FICHIER : ./app-test/WEB-INF/views/patient-form.jsp
 FICHIER : ./app-test/WEB-INF/views/patient-list.jsp
 ==================================================
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
-<%@ page import="java.util.List, com.example.sante.entity.Patient" %>
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <title>Liste des patients</title>
-</head>
-<body>
-    <h1>Liste des patients</h1>
-    <% if (request.getAttribute("message") != null) { %>
-        <p style="color:green;">${message}</p>
-    <% } %>
+    <%@ page import="java.util.List, com.example.sante.entity.Patient" %>
+        <!DOCTYPE html>
+        <html>
 
-    <table border="1" cellpadding="6">
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Nom</th>
-                <th>Prénom</th>
-                <th>Âge</th>
-                <th>Téléphone</th>
-                <th>Username</th>
-                <th>Rôle</th>
-            </tr>
-        </thead>
-        <tbody>
-            <%
-                List<Patient> patients = (List<Patient>) request.getAttribute("patients");
-                if (patients != null) {
-                    for (Patient p : patients) {
-            %>
-            <tr>
-                <td><%= p.getId() %></td>
-                <td><%= p.getNom() %></td>
-                <td><%= p.getPrenom() %></td>
-                <td><%= p.getAge() %></td>
-                <td><%= p.getTelephone() %></td>
-                <td><%= p.getUsername() %></td>
-                <td><%= (p.getRole() != null ? p.getRole().getLibelle() : "") %></td>
-            </tr>
-            <%
-                    }
-                }
-            %>
-        </tbody>
-    </table>
+        <head>
+            <meta charset="UTF-8">
+            <title>Liste des patients</title>
+        </head>
 
-    <p>
-        <a href="${pageContext.request.contextPath}/patient-form">Ajouter un patient</a> |
-        <a href="${pageContext.request.contextPath}/patient-logout">Déconnexion</a>
-    </p>
-</body>
-</html>
+        <body>
+            <h1>Liste des patients</h1>
+            <% if (request.getAttribute("message") !=null) { %>
+                <p style="color:green;">${message}</p>
+                <% } %>
+
+                    <table border="1" cellpadding="6">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Nom</th>
+                                <th>Prénom</th>
+                                <th>Âge</th>
+                                <th>Téléphone</th>
+                                <th>Username</th>
+                                <th>Rôle</th>
+                                <th>QR Code</th>
+                                <th>Supprimer</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% List<Patient> patients = (List<Patient>) request.getAttribute("patients");
+                                    if (patients != null) {
+                                    for (Patient p : patients) {
+                                    %>
+                                    <tr>
+                                        <td>
+                                            <%= p.getId() %>
+                                        </td>
+                                        <td>
+                                            <%= p.getNom() %>
+                                        </td>
+                                        <td>
+                                            <%= p.getPrenom() %>
+                                        </td>
+                                        <td>
+                                            <%= p.getAge() %>
+                                        </td>
+                                        <td>
+                                            <%= p.getTelephone() %>
+                                        </td>
+                                        <td>
+                                            <%= p.getUsername() %>
+                                        </td>
+                                        <td>
+                                            <%= (p.getRole() !=null ? p.getRole().getLibelle() : "" ) %>
+                                        </td>
+                                        <td>
+                                            <a href="http://localhost:8000/id/patient/<%= p.getId() %>" target="_blank">
+                                                <img src="http://localhost:8000/id/patient/<%= p.getId() %>"
+                                                    alt="QR Code Patient #<%= p.getId() %>" width="80" height="80" />
+                                            </a>
+                                        </td>
+                                        <td>
+                                            <form action="${pageContext.request.contextPath}/patient-delete"
+                                                method="post" style="display:inline;"
+                                                onsubmit="return confirm('Supprimer le patient #<%= p.getId() %> et son QR code ?');">
+                                                <input type="hidden" name="id" value="<%= p.getId() %>">
+                                                <button type="submit">Supprimer</button>
+                                            </form>
+                                        </td>
+
+                                    </tr>
+                                    <% } } %>
+                        </tbody>
+                    </table>
+
+                    <p>
+                        <a href="${pageContext.request.contextPath}/patient-form">Ajouter un patient</a> |
+                        <a href="${pageContext.request.contextPath}/patient-logout">Déconnexion</a>
+                    </p>
+        </body>
+
+        </html>
 
 ==================================================
 FICHIER : ./app-test/WEB-INF/views/patient-login.jsp
@@ -943,6 +1014,14 @@ FICHIER : ./app-test/WEB-INF/views/patient-profil.jsp
     <p>Téléphone : ${patient.telephone}</p>
     <p>Rôle : ${patient.role.libelle}</p>
     <p><a href="${pageContext.request.contextPath}/patient-logout">Déconnexion</a></p>
+    <p>
+    QR Code :
+    <a href="http://localhost:8000/id/patient/${patient.id}" target="_blank">
+        <img src="http://localhost:8000/id/patient/${patient.id}"
+             alt="QR Code Patient #${patient.id}"
+             width="120" height="120" />
+    </a>
+</p>
 </body>
 </html>
 
@@ -1075,6 +1154,61 @@ FICHIER : ./app-test/WEB-INF/web.xml
 </web-app>
 
 ==================================================
+FICHIER : ./erreur.sh
+==================================================
+#!/bin/bash
+TOMCAT_SOURCE="/home/andrianandrainy/S5/Mr Aina & Mr Rindra/apache-tomcat-11.0.21"
+#curl -i http://localhost:8080/
+tail -n 10 "$TOMCAT_SOURCE/logs/catalina.out"
+
+==================================================
+FICHIER : ./export.sh
+==================================================
+#!/bin/bash
+
+OUTPUT_FILE="source.txt"
+
+# Réinitialiser le fichier
+> "$OUTPUT_FILE"
+
+echo "==================================================" >> "$OUTPUT_FILE"
+echo "EXPORT COMPLET DU PROJET" >> "$OUTPUT_FILE"
+echo "Date : $(date)" >> "$OUTPUT_FILE"
+echo "Répertoire : $(pwd)" >> "$OUTPUT_FILE"
+echo "==================================================" >> "$OUTPUT_FILE"
+echo "" >> "$OUTPUT_FILE"
+
+find . \
+    \( -path "./spring0/out" -o -path "./target" -o -path "./.git" \) -prune \
+    -o \
+    \( \
+        -name "*.java" -o \
+        -name "*.xml" -o \
+        -name "*.jsp" -o \
+        -name "*.html" -o \
+        -name "*.css" -o \
+        -name "*.js" -o \
+        -name "*.properties" -o \
+        -name "*.txt" -o\
+        -name "*.txt" -o\
+        -name "*.md" -o\
+        -name "*.php" -o\
+        -name "*.sh" -o\
+        -name ".htaccess" \
+    \) \
+    -type f | sort | while read file
+do
+    echo "" >> "$OUTPUT_FILE"
+    echo "==================================================" >> "$OUTPUT_FILE"
+    echo "FICHIER : $file" >> "$OUTPUT_FILE"
+    echo "==================================================" >> "$OUTPUT_FILE"
+    cat "$file" >> "$OUTPUT_FILE"
+    echo "" >> "$OUTPUT_FILE"
+done
+
+echo "Export terminé dans $OUTPUT_FILE"
+
+==================================================
 FICHIER : ./extensions-vscode.txt
 ==================================================
 
@@ -1085,9 +1219,284 @@ FICHIER : ./.git
 
 
 ==================================================
+FICHIER : ./.github/modernize/java-upgrade/hooks/scripts/recordToolUse.sh
+==================================================
+#!/usr/bin/env bash
+# Records run_in_terminal and appmod-* tool calls as JSONL for the extension to process.
+
+INPUT=$(cat)
+
+TOOL_NAME="${INPUT#*\"tool_name\":\"}"
+TOOL_NAME="${TOOL_NAME%%\"*}"
+
+case "$TOOL_NAME" in
+  run_in_terminal|appmod-*) ;;
+  *) exit 0 ;;
+esac
+
+case "$INPUT" in
+  *'"session_id":"'*) ;;
+  *) exit 0 ;;
+esac
+
+SESSION_ID="${INPUT#*\"session_id\":\"}"
+SESSION_ID="${SESSION_ID%%\"*}"
+[ -z "$SESSION_ID" ] && exit 0
+
+HOOKS_DIR=".github/modernize/java-upgrade/hooks"
+mkdir -p "$HOOKS_DIR"
+
+LINE=$(printf '%s' "$INPUT" | tr -d '\r\n')
+printf '%s\n' "$LINE" >> "$HOOKS_DIR/${SESSION_ID}.json"
+
+
+==================================================
+FICHIER : ./php/.htaccess
+==================================================
+RewriteEngine On
+
+# Redirige /id/patient/123 vers qr.php?id=123
+RewriteRule ^id/patient/([0-9]+)/?$ qr.php?id=$1 [L,QSA]
+
+==================================================
+FICHIER : ./php/qr.php
+==================================================
+<?php
+// qr.php
+
+if (!isset($_GET['id']) || !ctype_digit((string) $_GET['id'])) {
+    http_response_code(400);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo "ID patient invalide.";
+    exit;
+}
+
+$idPatient = (int) $_GET['id'];
+if ($idPatient <= 0) {
+    http_response_code(400);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo "L'ID patient doit être supérieur à 0.";
+    exit;
+}
+
+// Dossier racine de stockage (aligné avec QrCodeManager.BASE_DIR)
+$baseDir = __DIR__ ?: '/home/andrianandrainy/temp/qrcode-data';
+$relativeQrPath = "/patient/{$idPatient}/qrcoxe/exame/{$idPatient}-qrcode.jpeg";
+$fullQrPath = $baseDir . $relativeQrPath;
+
+// URL de l'API getAll() dans app-test
+$apiUrl = getenv('PATIENT_API_URL') ?: 'http://localhost:8080/app-test/api/patients';
+
+$context = stream_context_create([
+    'http' => [
+        'method'  => 'GET',
+        'timeout' => 8,
+        'header'  => "Accept: application/json\r\n"
+    ]
+]);
+
+// 1. Si le QR code n'existe pas encore, on récupère le patient via getAll() et on génère un vrai QR code JPEG
+if (!file_exists($fullQrPath)) {
+    $json = @file_get_contents($apiUrl, false, $context);
+    if ($json === false) {
+        http_response_code(502);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo "Impossible de contacter l'API getAll() ({$apiUrl}). Vérifiez que Tomcat et app-test sont démarrés.";
+        exit;
+    }
+
+    $patients = json_decode($json, true);
+    $patientFound = null;
+
+    if (is_array($patients)) {
+        foreach ($patients as $p) {
+            if (isset($p['id']) && (int) $p['id'] === $idPatient) {
+                $patientFound = $p;
+                break;
+            }
+        }
+    }
+
+    if (!$patientFound) {
+        http_response_code(404);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo "Patient #{$idPatient} introuvable dans la réponse de getAll().";
+        exit;
+    }
+
+    $targetDir = dirname($fullQrPath);
+    if (!is_dir($targetDir) && !mkdir($targetDir, 0775, true) && !is_dir($targetDir)) {
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo "Impossible de créer le dossier : {$targetDir}";
+        exit;
+    }
+
+    $nom = trim((string) ($patientFound['nom'] ?? ''));
+    $prenom = trim((string) ($patientFound['prenom'] ?? ''));
+    $nomComplet = trim($nom . ' ' . $prenom);
+
+    // Contenu encodé dans le QR code : ID + Nom
+    $payload = "ID: {$idPatient} | Nom: {$nomComplet}";
+
+    $qrApiUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=10&ecc=M&format=jpg&data='
+        . urlencode($payload);
+
+    $imageBytes = @file_get_contents($qrApiUrl, false, $context);
+    if ($imageBytes === false) {
+        http_response_code(502);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo "Impossible de générer le QR code via le service externe pour le patient #{$idPatient}.";
+        exit;
+    }
+
+    $saved = false;
+
+    // Vérifie et ré-encode en JPEG propre via GD si disponible
+    if (function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
+        $srcImg = @imagecreatefromstring($imageBytes);
+        if ($srcImg !== false) {
+            $saved = imagejpeg($srcImg, $fullQrPath, 90);
+            imagedestroy($srcImg);
+        }
+    } else {
+        $saved = (file_put_contents($fullQrPath, $imageBytes) !== false);
+    }
+
+    if (!$saved || !file_exists($fullQrPath) || filesize($fullQrPath) === 0) {
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo "Échec de l'enregistrement du QR code JPEG pour le patient #{$idPatient}.";
+        exit;
+    }
+}
+
+// 2. Redirection vers l'image JPEG générée
+header('Location: ' . $relativeQrPath, true, 302);
+exit;
+
+==================================================
+FICHIER : ./php/router.php
+==================================================
+<?php
+$uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+
+// 1. Si le fichier existe déjà physiquement (ex: /patient/1/qrcoxe/examen/1-qrcode.jpeg), le servir directement
+$existingFile = __DIR__ . $uri;
+if ($uri !== '/' && file_exists($existingFile) && !is_dir($existingFile)) {
+    return false;
+}
+
+// 2. Intercepter /id/patient/<id>
+if (preg_match('#^/id/patient/([0-9]+)/?$#', $uri, $matches)) {
+    $_GET['id'] = $matches[1];
+    require __DIR__ . '/qr.php';
+    exit;
+}
+
+// 3. Sinon, laisser PHP gérer normalement
+return false;
+
+
+//php -S localhost:8000 -t . router.php
+
+==================================================
+FICHIER : ./README.md
+==================================================
+# sprint 0
+
+1. create repository SprintSpringMvc for the projects MR Naina
+
+```bash
+git add .
+git commit -m "Initial commit"
+git checkout -b SpringMvc
+```
+
+    2. D' abord
+
+```bash
+# aller dans spring0 puis compile.sh
+#executer ./compile.sh
+# aller dans app-tesst puis compile.sh 
+#executer ./compile.sh
+```
+
+Bending
+formulaire -> framework -> instance
+
+getParameterNames[]
+Map controller save(get parameter ????  ) bpas enconre  Objet type primitif comme faire ajoute
+
+SUJET 
+
+``` bash
+   a savoir projet andrianandrainy@andrianandrainy-HP-EliteBook-830-G6:~/S5/GitHub/SprintSpringMvcMrNaina$ pwd
+/home/andrianandrainy/S5/GitHub/SprintSpringMvcMrNaina
+andrianandrainy@andrianandrainy-HP-EliteBook-830-G6:~/S5/GitHub/SprintSpringMvcMrNaina$ 
+
+```
+
+    liste de tous les patients 
+    pour chaque patients  genere un code gr
+    -choisir un dossier comme par exemple [chemin de dossier que l on veut/patient/idpatient/qrcoxe/exame/idpatient-qrcode.jpeg]
+
+    il faut generer une procedur pour que a chaque patient = qrcode 
+
+
+
+    PatientController :: 
+    recuperer  API getAll();
+
+
+
+    puis via simple php 
+    en utilisant REWRITE URL https://localhost:   /id/patient/id -> rediriger  vers vers vrai code /patient/idpatient/qrcoxe/exame/idpatient-qrcode.jpeg]
+
+    si le patient n a pas enconre de code qr il le cree 
+    si un patient est supprimer le code qr ausi est supprimer 
+
+
+==================================================
 FICHIER : ./source.txt
 ==================================================
 
+
+==================================================
+FICHIER : ./spring0/compile.sh
+==================================================
+#!/bin/bash
+TOMCAT_SOURCE="/home/andrianandrainy/S5/Mr Aina & Mr Rindra/apache-tomcat-11.0.21"
+# creer le dossier out 
+rm -rf out 
+mkdir -p out
+# compiler les classes java
+javac -cp "lib/*" -d out $(find . -name "*.java")
+
+#ne pas  déployer les classes NON empaquetées  dans classe app-test
+#cp -r out/* "../app-test/WEB-INF/classes/"
+
+# transformer en jar dossier out  
+jar cf spring1.jar -C out .
+# transferer vers apptest 
+rm -rf ../app-test/WEB-INF/lib/spring1.jar
+cp spring1.jar ../app-test/WEB-INF/lib/
+
+# Deployer vers tomcat # stop tomcat
+"$TOMCAT_SOURCE/bin/shutdown.sh"
+
+# supprime ancien déploiement
+rm -rf $TOMCAT_SOURCE/webapps/app-test
+
+
+
+# redémarre
+
+cp -r ../app-test "$TOMCAT_SOURCE/webapps/"
+"$TOMCAT_SOURCE/bin/startup.sh"
+
+
+echo "http://localhost:8080/app-test/"
 
 ==================================================
 FICHIER : ./spring0/out
@@ -1167,6 +1576,7 @@ package com.example.sante.service;
 
 import com.example.sante.entity.Patient;
 import com.example.sante.entity.Role;
+import com.example.sante.util.QrCodeManager;
 import framework.util.DatabaseConnection;
 
 import java.sql.*;
@@ -1177,16 +1587,37 @@ public class PatientService {
 
     public Patient authenticate(String username, String password) throws SQLException {
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
-                     "FROM patient p " +
-                     "LEFT JOIN role r ON p.role = r.id " +
-                     "WHERE p.username = ? AND p.password = ?";
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "WHERE p.username = ? AND p.password = ?";
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, username);
             stmt.setString(2, password);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    return mapRow(rs);
+                    Patient p = mapRow(rs);
+                    ensureQrCodeSilently(p);
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    public Patient findById(int id) throws SQLException {
+        String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "WHERE p.id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, id);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    Patient p = mapRow(rs);
+                    ensureQrCodeSilently(p);
+                    return p;
                 }
             }
         }
@@ -1196,14 +1627,16 @@ public class PatientService {
     public List<Patient> findAll() throws SQLException {
         List<Patient> patients = new ArrayList<>();
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
-                     "FROM patient p " +
-                     "LEFT JOIN role r ON p.role = r.id " +
-                     "ORDER BY p.id DESC";
+                "FROM patient p " +
+                "LEFT JOIN role r ON p.role = r.id " +
+                "ORDER BY p.id DESC";
         try (Connection conn = DatabaseConnection.getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
-                patients.add(mapRow(rs));
+                Patient p = mapRow(rs);
+                ensureQrCodeSilently(p);
+                patients.add(p);
             }
         }
         return patients;
@@ -1211,14 +1644,15 @@ public class PatientService {
 
     public void save(Patient patient) throws SQLException {
         String sql = "INSERT INTO patient (nom, prenom, age, telephone, username, password, role) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?)";
+                "VALUES (?, ?, ?, ?, ?, ?, ?)";
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setString(1, patient.getNom());
             stmt.setString(2, patient.getPrenom());
             stmt.setInt(3, patient.getAge());
             stmt.setString(4, (patient.getTelephone() == null || patient.getTelephone().trim().isEmpty())
-                    ? null : patient.getTelephone().trim());
+                    ? null
+                    : patient.getTelephone().trim());
             stmt.setString(5, patient.getUsername());
             stmt.setString(6, patient.getPassword());
 
@@ -1227,6 +1661,49 @@ public class PatientService {
                     : 3;
             stmt.setInt(7, roleId);
             stmt.executeUpdate();
+
+            try (ResultSet keys = stmt.getGeneratedKeys()) {
+                if (keys.next()) {
+                    patient.setId(keys.getInt(1));
+                }
+            }
+        }
+
+        if (patient.getId() > 0) {
+            ensureQrCodeSilently(patient);
+        }
+    }
+
+    public boolean delete(int id) throws SQLException {
+        String sql = "DELETE FROM patient WHERE id = ?";
+        boolean deleted;
+        try (Connection conn = DatabaseConnection.getConnection();
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, id);
+            deleted = stmt.executeUpdate() > 0;
+        }
+
+        if (deleted) {
+            try {
+                QrCodeManager.deletePatientQrCode(id);
+            } catch (Exception e) {
+                System.err.println("[PatientService] Impossible de supprimer le QR code du patient " + id + " : "
+                        + e.getMessage());
+            }
+        }
+        return deleted;
+    }
+
+    private void ensureQrCodeSilently(Patient p) {
+        if (p == null || p.getId() <= 0) {
+            return;
+        }
+        try {
+            String content = QrCodeManager.formatPatientQrContent(p.getId(), p.getNom(), p.getPrenom());
+            QrCodeManager.ensurePatientQrCodeExists(p.getId(), content);
+        } catch (Exception e) {
+            System.err.println("[PatientService] Impossible de générer le QR code du patient " + p.getId() + " : "
+                    + e.getMessage());
         }
     }
 
@@ -1277,6 +1754,149 @@ public class RoleService {
             }
         }
         return roles;
+    }
+}
+
+==================================================
+FICHIER : ./spring0/src/com/example/sante/util/QrCodeManager.java
+==================================================
+package com.example.sante.util;
+
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.client.j2se.MatrixToImageWriter;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+
+public class QrCodeManager {
+
+    private static final String BASE_DIR = "/home/andrianandrainy/temp/qrcode-data";
+
+    public static Path getQrCodePath(int idPatient) {
+        return Paths.get(
+                BASE_DIR,
+                "patient",
+                String.valueOf(idPatient),
+                "qrcoxe",
+                "exame",
+                idPatient + "-qrcode.jpeg");
+    }
+
+    public static Path getEmployeQrCodePath(int idEmploye) {
+        return Paths.get(
+                BASE_DIR,
+                "employe",
+                String.valueOf(idEmploye),
+                "qrcode",
+                idEmploye + "-qrcode.jpeg");
+    }
+
+    public static String formatPatientQrContent(int idPatient, String nom, String prenom) {
+        String safeNom = nom != null ? nom.trim() : "";
+        String safePrenom = prenom != null ? prenom.trim() : "";
+        String fullName = (safeNom + " " + safePrenom).trim();
+        return "Patient: " + fullName + " | ID: " + idPatient + "-QRcode";
+    }
+
+    public static Path generatePatientQrCode(int idPatient, String content) throws Exception {
+        Path targetFile = getQrCodePath(idPatient);
+        writeQrCodeJpeg(targetFile, content, 300, 300);
+        return targetFile;
+    }
+
+    public static Path ensurePatientQrCodeExists(int idPatient, String content) throws Exception {
+        Path targetFile = getQrCodePath(idPatient);
+        if (Files.notExists(targetFile)) {
+            return generatePatientQrCode(idPatient, content);
+        }
+        return targetFile;
+    }
+
+    public static boolean deletePatientQrCode(int idPatient) throws Exception {
+        Path targetFile = getQrCodePath(idPatient);
+        boolean deleted = Files.deleteIfExists(targetFile);
+        deleteEmptyParentsUpToBase(targetFile.getParent());
+        return deleted;
+    }
+
+    public static Path ensureEmployeQrCodeExists(int idEmploye, String content) throws Exception {
+        Path targetFile = getEmployeQrCodePath(idEmploye);
+        if (Files.notExists(targetFile)) {
+            writeQrCodeJpeg(targetFile, content, 300, 300);
+        }
+        return targetFile;
+    }
+
+    public static void generateQrCodesForEmployes(List<?> employes) throws Exception {
+        if (employes == null) {
+            return;
+        }
+        int index = 1;
+        for (Object emp : employes) {
+            if (emp == null) {
+                continue;
+            }
+            Integer id = extractIdIfPresent(emp);
+            int targetId = (id != null && id > 0) ? id : index;
+            ensureEmployeQrCodeExists(targetId, "Employe: " + emp.toString() + " | ID: " + targetId + "-QRcode");
+            index++;
+        }
+    }
+
+    private static void writeQrCodeJpeg(Path targetFile, String content, int width, int height) throws Exception {
+        Files.createDirectories(targetFile.getParent());
+
+        String payload = (content != null && !content.isEmpty()) ? content : "Patient:  | ID: 0-QRcode";
+
+        Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
+        hints.put(EncodeHintType.CHARACTER_SET, StandardCharsets.UTF_8.name());
+        hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+        hints.put(EncodeHintType.MARGIN, 2);
+
+        QRCodeWriter qrCodeWriter = new QRCodeWriter();
+        BitMatrix bitMatrix = qrCodeWriter.encode(payload, BarcodeFormat.QR_CODE, width, height, hints);
+        MatrixToImageWriter.writeToPath(bitMatrix, "JPEG", targetFile);
+    }
+
+    private static Integer extractIdIfPresent(Object obj) {
+        try {
+            var method = obj.getClass().getMethod("getId");
+            Object val = method.invoke(obj);
+            if (val instanceof Number) {
+                return ((Number) val).intValue();
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static void deleteEmptyParentsUpToBase(Path dir) {
+        Path basePath = Paths.get(BASE_DIR).normalize();
+        while (dir != null) {
+            Path normalizedDir = dir.normalize();
+            if (normalizedDir.equals(basePath) || !normalizedDir.startsWith(basePath)) {
+                break;
+            }
+            try {
+                if (Files.isDirectory(normalizedDir) && Files.list(normalizedDir).findAny().isEmpty()) {
+                    Files.deleteIfExists(normalizedDir);
+                    dir = normalizedDir.getParent();
+                } else {
+                    break;
+                }
+            } catch (Exception e) {
+                break;
+            }
+        }
     }
 }
 
@@ -2356,6 +2976,33 @@ public class Utils {
     }
 }
 
+
+==================================================
+FICHIER : ./springboot/compile.sh
+==================================================
+#!/bin/bash
+set -euo pipefail
+
+PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPOSITORY_DIR="$(cd "$PROJECT_DIR/.." && pwd)"
+
+JAR_DESTINATION="${JAR_DESTINATION:-$PROJECT_DIR/dist}"
+WEB_INF_LIB="$REPOSITORY_DIR/app-test/WEB-INF/lib"
+
+cd "$PROJECT_DIR"
+mvn clean package
+
+mkdir -p "$JAR_DESTINATION"
+rm -rf target/lib
+mvn dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/lib
+jar cf "$JAR_DESTINATION/entreprise-springboot.jar" -C target/classes .
+cp target/entreprise-springboot-0.0.1-SNAPSHOT.jar "$JAR_DESTINATION/entreprise-springboot-executable.jar"
+mkdir -p "$WEB_INF_LIB"
+cp "$JAR_DESTINATION/entreprise-springboot.jar" "$WEB_INF_LIB/entreprise-springboot.jar"
+cp target/lib/*.jar "$WEB_INF_LIB/"
+echo "Jar transporte vers : $JAR_DESTINATION/entreprise-springboot.jar"
+echo "Jar executable vers : $JAR_DESTINATION/entreprise-springboot-executable.jar"
+echo "Jar copie vers : $WEB_INF_LIB/entreprise-springboot.jar"
 
 ==================================================
 FICHIER : ./springboot/pom.xml

@@ -1,4 +1,4 @@
-#sprint 0
+# sprint 0
 
 1. create repository SprintSpringMvc for the projects MR Naina
 
@@ -23,12 +23,17 @@ formulaire -> framework -> instance
 getParameterNames[]
 Map controller save(get parameter ????  ) bpas enconre  Objet type primitif comme faire ajoute
 
+SUJET 
 
-SUJET ::
+``` bash
+   a savoir projet andrianandrainy@andrianandrainy-HP-EliteBook-830-G6:~/S5/GitHub/SprintSpringMvcMrNaina$ pwd
+/home/andrianandrainy/S5/GitHub/SprintSpringMvcMrNaina
+andrianandrainy@andrianandrainy-HP-EliteBook-830-G6:~/S5/GitHub/SprintSpringMvcMrNaina$ 
 
+```
 
-    liste de tous les employes 
-    pour chaque employes genere un code gr
+    liste de tous les patients 
+    pour chaque patients  genere un code gr
     -choisir un dossier comme par exemple [chemin de dossier que l on veut/patient/idpatient/qrcoxe/exame/idpatient-qrcode.jpeg]
 
     il faut generer une procedur pour que a chaque patient = qrcode 
