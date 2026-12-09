@@ -11,6 +11,17 @@ import framework.annotation.UrlMapping;
 import framework.annotation.WebApi;
 import framework.util.ModelView;
 import framework.util.MySession;
+import com.example.sante.messaging.ApiSecurityUtil;
+import com.example.sante.messaging.QrMessageProducer;
+import com.example.sante.util.QrCodeManager;
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import java.util.List;
 
@@ -112,5 +123,107 @@ public class PatientController {
     @WebApi
     public List<Patient> getAll() throws Exception {
         return patientService.findAll();
+    }
+
+
+
+    private final QrMessageProducer qrMessageProducer = new QrMessageProducer();
+
+    @UrlMapping(value = "/api/qr/patient", method = "POST")
+    @WebApi
+    public Map<String, Object> requestQrGenerationApi(int id, HttpServletRequest request) throws Exception {
+        ApiSecurityUtil.checkApiAccess(request);
+
+        Patient patient = patientService.findById(id);
+        if (patient == null) {
+            Map<String, Object> err = new LinkedHashMap<>();
+            err.put("status", "ERROR");
+            err.put("message", "Patient introuvable : #" + id);
+            return err;
+        }
+
+        qrMessageProducer.publishPatientQrRequest(patient.getId(), patient.getNom(), patient.getPrenom());
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("status", "QUEUED");
+        res.put("queue", "qr.patient.queue");
+        res.put("patientId", patient.getId());
+        res.put("qrUrl", "http://localhost:8000/id/patient/" + patient.getId());
+        return res;
+    }
+
+    @Get("/api/qr/patient")
+    @WebApi
+    public Map<String, Object> getQrStatusApi(int id, HttpServletRequest request) {
+        ApiSecurityUtil.checkApiAccess(request);
+
+        Path qrPath = QrCodeManager.getQrCodePath(id);
+        boolean exists = Files.exists(qrPath);
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("patientId", id);
+        res.put("exists", exists);
+        res.put("filePath", qrPath.toString());
+        res.put("qrUrl", "http://localhost:8000/id/patient/" + id);
+        return res;
+    }
+
+    @Get("/api/qr/logs")
+    @WebApi
+    public Map<String, Object> getQrLogsApi(HttpServletRequest request) throws Exception {
+        ApiSecurityUtil.checkApiAccess(request);
+
+        Path logPath = Paths.get("/home/andrianandrainy/temp/qrcode-data/qr-consumer.log");
+        List<String> lines = Files.exists(logPath)
+                ? Files.readAllLines(logPath)
+                : Collections.emptyList();
+
+        int fromIndex = Math.max(0, lines.size() - 50);
+        List<String> recentLines = lines.subList(fromIndex, lines.size());
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("logFile", logPath.toString());
+        res.put("count", recentLines.size());
+        res.put("logs", recentLines);
+        return res;
+    }
+
+    @Get("/qr-console")
+    @Auth(key = "userRole", value = { "admin", "medecin" })
+    public ModelView showQrConsole() throws Exception {
+        Path logPath = Paths.get("/home/andrianandrainy/temp/qrcode-data/qr-consumer.log");
+        List<String> lines = Files.exists(logPath)
+                ? Files.readAllLines(logPath)
+                : Collections.emptyList();
+        int fromIndex = Math.max(0, lines.size() - 30);
+
+        ModelView mv = new ModelView("qr-console.jsp");
+        mv.addItem("patients", patientService.findAll());
+        mv.addItem("logs", lines.subList(fromIndex, lines.size()));
+        return mv;
+    }
+
+    @UrlMapping(value = "/qr-console/send", method = "POST")
+    @Auth(key = "userRole", value = { "admin", "medecin" })
+    public ModelView sendQrFromWeb(int patientId) throws Exception {
+        Patient patient = patientService.findById(patientId);
+        ModelView mv = new ModelView("qr-console.jsp");
+
+        if (patient != null) {
+            qrMessageProducer.publishPatientQrRequest(patient.getId(), patient.getNom(), patient.getPrenom());
+            mv.addItem("message", "Message envoyé dans RabbitMQ (qr.patient.queue) pour le patient #" + patientId + ".");
+        } else {
+            mv.addItem("erreur", "Patient #" + patientId + " introuvable.");
+        }
+
+        Path logPath = Paths.get("/home/andrianandrainy/temp/qrcode-data/qr-consumer.log");
+        List<String> lines = Files.exists(logPath)
+                ? Files.readAllLines(logPath)
+                : Collections.emptyList();
+        int fromIndex = Math.max(0, lines.size() - 30);
+
+        mv.addItem("patients", patientService.findAll());
+        mv.addItem("logs", lines.subList(fromIndex, lines.size()));
+        return mv;
     }
 }
