@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : lun. 30 nov. 2026 10:32:47 EAT
+Date : mer. 09 déc. 2026 08:17:06 EAT
 Répertoire : /home/andrianandrainy/S5/GitHub/SprintSpringMvcMrNaina
 ==================================================
 
@@ -75,6 +75,17 @@ import framework.annotation.UrlMapping;
 import framework.annotation.WebApi;
 import framework.util.ModelView;
 import framework.util.MySession;
+import com.example.sante.messaging.ApiSecurityUtil;
+import com.example.sante.messaging.QrMessageProducer;
+import com.example.sante.util.QrCodeManager;
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import java.util.List;
 
@@ -176,6 +187,108 @@ public class PatientController {
     @WebApi
     public List<Patient> getAll() throws Exception {
         return patientService.findAll();
+    }
+
+
+
+    private final QrMessageProducer qrMessageProducer = new QrMessageProducer();
+
+    @UrlMapping(value = "/api/qr/patient", method = "POST")
+    @WebApi
+    public Map<String, Object> requestQrGenerationApi(int id, HttpServletRequest request) throws Exception {
+        ApiSecurityUtil.checkApiAccess(request);
+
+        Patient patient = patientService.findById(id);
+        if (patient == null) {
+            Map<String, Object> err = new LinkedHashMap<>();
+            err.put("status", "ERROR");
+            err.put("message", "Patient introuvable : #" + id);
+            return err;
+        }
+
+        qrMessageProducer.publishPatientQrRequest(patient.getId(), patient.getNom(), patient.getPrenom());
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("status", "QUEUED");
+        res.put("queue", "qr.patient.queue");
+        res.put("patientId", patient.getId());
+        res.put("qrUrl", "http://localhost:8000/id/patient/" + patient.getId());
+        return res;
+    }
+
+    @Get("/api/qr/patient")
+    @WebApi
+    public Map<String, Object> getQrStatusApi(int id, HttpServletRequest request) {
+        ApiSecurityUtil.checkApiAccess(request);
+
+        Path qrPath = QrCodeManager.getQrCodePath(id);
+        boolean exists = Files.exists(qrPath);
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("patientId", id);
+        res.put("exists", exists);
+        res.put("filePath", qrPath.toString());
+        res.put("qrUrl", "http://localhost:8000/id/patient/" + id);
+        return res;
+    }
+
+    @Get("/api/qr/logs")
+    @WebApi
+    public Map<String, Object> getQrLogsApi(HttpServletRequest request) throws Exception {
+        ApiSecurityUtil.checkApiAccess(request);
+
+        Path logPath = Paths.get("/home/andrianandrainy/temp/qrcode-data/qr-consumer.log");
+        List<String> lines = Files.exists(logPath)
+                ? Files.readAllLines(logPath)
+                : Collections.emptyList();
+
+        int fromIndex = Math.max(0, lines.size() - 50);
+        List<String> recentLines = lines.subList(fromIndex, lines.size());
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("logFile", logPath.toString());
+        res.put("count", recentLines.size());
+        res.put("logs", recentLines);
+        return res;
+    }
+
+    @Get("/qr-console")
+    @Auth(key = "userRole", value = { "admin", "medecin" })
+    public ModelView showQrConsole() throws Exception {
+        Path logPath = Paths.get("/home/andrianandrainy/temp/qrcode-data/qr-consumer.log");
+        List<String> lines = Files.exists(logPath)
+                ? Files.readAllLines(logPath)
+                : Collections.emptyList();
+        int fromIndex = Math.max(0, lines.size() - 30);
+
+        ModelView mv = new ModelView("qr-console.jsp");
+        mv.addItem("patients", patientService.findAll());
+        mv.addItem("logs", lines.subList(fromIndex, lines.size()));
+        return mv;
+    }
+
+    @UrlMapping(value = "/qr-console/send", method = "POST")
+    @Auth(key = "userRole", value = { "admin", "medecin" })
+    public ModelView sendQrFromWeb(int patientId) throws Exception {
+        Patient patient = patientService.findById(patientId);
+        ModelView mv = new ModelView("qr-console.jsp");
+
+        if (patient != null) {
+            qrMessageProducer.publishPatientQrRequest(patient.getId(), patient.getNom(), patient.getPrenom());
+            mv.addItem("message", "Message envoyé dans RabbitMQ (qr.patient.queue) pour le patient #" + patientId + ".");
+        } else {
+            mv.addItem("erreur", "Patient #" + patientId + " introuvable.");
+        }
+
+        Path logPath = Paths.get("/home/andrianandrainy/temp/qrcode-data/qr-consumer.log");
+        List<String> lines = Files.exists(logPath)
+                ? Files.readAllLines(logPath)
+                : Collections.emptyList();
+        int fromIndex = Math.max(0, lines.size() - 30);
+
+        mv.addItem("patients", patientService.findAll());
+        mv.addItem("logs", lines.subList(fromIndex, lines.size()));
+        return mv;
     }
 }
 
@@ -1046,6 +1159,70 @@ FICHIER : ./app-test/WEB-INF/views/profil.jsp
 </html>
 
 ==================================================
+FICHIER : ./app-test/WEB-INF/views/qr-console.jsp
+==================================================
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page import="java.util.List, com.example.sante.entity.Patient" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Console QR & RabbitMQ</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 25px; }
+        pre { background: #111; color: #0f0; padding: 12px; border-radius: 6px; overflow-x: auto; }
+        .msg-ok { color: green; font-weight: bold; }
+        .msg-err { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Console QR Code &amp; RabbitMQ</h1>
+
+    <% if (request.getAttribute("message") != null) { %>
+        <p class="msg-ok">${message}</p>
+    <% } %>
+    <% if (request.getAttribute("erreur") != null) { %>
+        <p class="msg-err">${erreur}</p>
+    <% } %>
+
+    <form action="${pageContext.request.contextPath}/qr-console/send" method="post">
+        <label>Choisir un patient :
+            <select name="patientId" required>
+                <%
+                    List<Patient> patients = (List<Patient>) request.getAttribute("patients");
+                    if (patients != null) {
+                        for (Patient p : patients) {
+                %>
+                    <option value="<%= p.getId() %>">#<%= p.getId() %> - <%= p.getNom() %> <%= p.getPrenom() %></option>
+                <%
+                        }
+                    }
+                %>
+            </select>
+        </label>
+        <button type="submit">Publier demande QR dans RabbitMQ</button>
+    </form>
+
+    <h2>Logs récents du Consumer</h2>
+    <pre><%
+        List<String> logs = (List<String>) request.getAttribute("logs");
+        if (logs != null && !logs.isEmpty()) {
+            for (String l : logs) {
+                out.println(l);
+            }
+        } else {
+            out.println("Aucun log disponible pour le moment.");
+        }
+    %></pre>
+
+    <p>
+        <a href="${pageContext.request.contextPath}/patients">Liste des patients</a> |
+        <a href="${pageContext.request.contextPath}/qr-console">Rafraîchir</a>
+    </p>
+</body>
+</html>
+
+==================================================
 FICHIER : ./app-test/WEB-INF/views/result-upload.jsp
 ==================================================
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
@@ -1570,6 +1747,228 @@ public class Role
 
 
 ==================================================
+FICHIER : ./spring0/src/com/example/sante/messaging/ApiSecurityUtil.java
+==================================================
+package com.example.sante.messaging;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+
+public class ApiSecurityUtil {
+
+    private static final String EXPECTED_API_KEY =
+            System.getenv("QR_API_KEY") != null && !System.getenv("QR_API_KEY").isBlank()
+                    ? System.getenv("QR_API_KEY").trim()
+                    : "DEV_QR_SECRET_KEY_2026";
+
+    public static void checkApiAccess(HttpServletRequest request) {
+        String apiKey = request.getHeader("X-API-Key");
+        if (apiKey != null && EXPECTED_API_KEY.equals(apiKey.trim())) {
+            return;
+        }
+
+        HttpSession session = request.getSession(false);
+        if (session != null && session.getAttribute("userConnected") != null) {
+            return;
+        }
+
+        throw new SecurityException("Accès API refusé : fournissez un en-tête X-API-Key valide ou connectez-vous.");
+    }
+}
+
+==================================================
+FICHIER : ./spring0/src/com/example/sante/messaging/QrMessageProducer.java
+==================================================
+package com.example.sante.messaging;
+
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.MessageProperties;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+
+public class QrMessageProducer {
+
+    public void publishPatientQrRequest(int patientId, String nom, String prenom) throws Exception {
+        String safeNom = escapeJson(nom);
+        String safePrenom = escapeJson(prenom);
+        String timestamp = Instant.now().toString();
+
+        String jsonPayload = String.format(
+                "{\"event\":\"PATIENT_QR_REQUEST\",\"patientId\":%d,\"nom\":\"%s\",\"prenom\":\"%s\",\"timestamp\":\"%s\"}",
+                patientId, safeNom, safePrenom, timestamp
+        );
+
+        try (Connection connection = RabbitConfig.createConnection();
+             Channel channel = connection.createChannel()) {
+
+            channel.queueDeclare(RabbitConfig.QR_QUEUE, true, false, false, null);
+            channel.queueDeclare(RabbitConfig.LOGS_QUEUE, true, false, false, null);
+
+            channel.basicPublish(
+                    "",
+                    RabbitConfig.QR_QUEUE,
+                    MessageProperties.PERSISTENT_TEXT_PLAIN,
+                    jsonPayload.getBytes(StandardCharsets.UTF_8)
+            );
+
+            String logMsg = "[PRODUCER][INFO] " + timestamp + " - Message publié dans "
+                    + RabbitConfig.QR_QUEUE + " pour patientId=" + patientId;
+            System.out.println(logMsg);
+
+            channel.basicPublish(
+                    "",
+                    RabbitConfig.LOGS_QUEUE,
+                    MessageProperties.PERSISTENT_TEXT_PLAIN,
+                    logMsg.getBytes(StandardCharsets.UTF_8)
+            );
+        }
+    }
+
+    private String escapeJson(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+}
+
+==================================================
+FICHIER : ./spring0/src/com/example/sante/messaging/QrStandaloneConsumer.java
+==================================================
+package com.example.sante.messaging;
+
+import com.example.sante.util.QrCodeManager;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.DeliverCallback;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public class QrStandaloneConsumer {
+
+    private static final Path LOG_FILE = Paths.get("/home/andrianandrainy/temp/qrcode-data/qr-consumer.log");
+
+    public static void main(String[] args) throws Exception {
+        Connection connection = RabbitConfig.createConnection();
+        Channel channel = connection.createChannel();
+
+        channel.queueDeclare(RabbitConfig.QR_QUEUE, true, false, false, null);
+
+        // Traite 1 message à la fois pour éviter de surcharger le disque/CPU
+        channel.basicQos(1);
+
+        appendLog("[CONSUMER][START] En attente sur la queue '" + RabbitConfig.QR_QUEUE + "'...");
+
+        DeliverCallback deliverCallback = (consumerTag, delivery) -> {
+            String message = new String(delivery.getBody(), StandardCharsets.UTF_8);
+            long deliveryTag = delivery.getEnvelope().getDeliveryTag();
+
+            try {
+                int patientId = extractInt(message, "\"patientId\"\\s*:\\s*(\\d+)");
+                String nom = extractString(message, "\"nom\"\\s*:\\s*\"([^\"]*)\"");
+                String prenom = extractString(message, "\"prenom\"\\s*:\\s*\"([^\"]*)\"");
+
+                if (patientId <= 0) {
+                    throw new IllegalArgumentException("patientId invalide dans le message : " + message);
+                }
+
+                String content = QrCodeManager.formatPatientQrContent(patientId, nom, prenom);
+                Path generatedPath = QrCodeManager.generatePatientQrCode(patientId, content);
+
+                appendLog("[CONSUMER][OK] QR généré pour patientId=" + patientId + " -> " + generatedPath);
+                channel.basicAck(deliveryTag, false);
+
+            } catch (Exception ex) {
+                appendLog("[CONSUMER][ERROR] Echec traitement message=" + message + " | cause=" + ex.getMessage());
+                // requeue=false évite une boucle infinie sur un message corrompu
+                channel.basicNack(deliveryTag, false, false);
+            }
+        };
+
+        boolean autoAck = false;
+        channel.basicConsume(RabbitConfig.QR_QUEUE, autoAck, deliverCallback, consumerTag -> {});
+    }
+
+    private static int extractInt(String json, String regex) {
+        Matcher m = Pattern.compile(regex).matcher(json);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
+    private static String extractString(String json, String regex) {
+        Matcher m = Pattern.compile(regex).matcher(json);
+        return m.find() ? m.group(1).replace("\\\"", "\"").replace("\\\\", "\\") : "";
+    }
+
+    private static void appendLog(String line) {
+        String formatted = Instant.now() + " " + line + System.lineSeparator();
+        System.out.print(formatted);
+        try {
+            if (LOG_FILE.getParent() != null) {
+                Files.createDirectories(LOG_FILE.getParent());
+            }
+            Files.writeString(
+                    LOG_FILE,
+                    formatted,
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND
+            );
+        } catch (Exception e) {
+            System.err.println("[CONSUMER][LOG_ERR] " + e.getMessage());
+        }
+    }
+}
+
+==================================================
+FICHIER : ./spring0/src/com/example/sante/messaging/RabbitConfig.java
+==================================================
+package com.example.sante.messaging;
+
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.ConnectionFactory;
+
+public class RabbitConfig {
+
+    public static final String HOST = envOrDefault("RABBITMQ_HOST", "localhost");
+    public static final int PORT = Integer.parseInt(envOrDefault("RABBITMQ_PORT", "5672"));
+    public static final String USERNAME = envOrDefault("RABBITMQ_USER", "admin");
+    public static final String PASSWORD = envOrDefault("RABBITMQ_PASS", "RabbitMQ_2026");
+    public static final String VHOST = envOrDefault("RABBITMQ_VHOST", "/");
+
+    public static final String QR_QUEUE = "qr.patient.queue";
+    public static final String LOGS_QUEUE = "app.logs.queue";
+
+    public static Connection createConnection() throws Exception {
+        ConnectionFactory factory = new ConnectionFactory();
+        factory.setHost(HOST);
+        factory.setPort(PORT);
+        factory.setUsername(USERNAME);
+        factory.setPassword(PASSWORD);
+        factory.setVirtualHost(VHOST);
+
+        // Reconnexion automatique en cas de coupure réseau
+        factory.setAutomaticRecoveryEnabled(true);
+        factory.setNetworkRecoveryInterval(5000);
+
+        return factory.newConnection();
+    }
+
+    private static String envOrDefault(String key, String fallback) {
+        String val = System.getenv(key);
+        return (val != null && !val.isBlank()) ? val.trim() : fallback;
+    }
+}
+
+==================================================
 FICHIER : ./spring0/src/com/example/sante/service/PatientService.java
 ==================================================
 package com.example.sante.service;
@@ -1582,8 +1981,10 @@ import framework.util.DatabaseConnection;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+import com.example.sante.messaging.QrMessageProducer;
 
 public class PatientService {
+    private final QrMessageProducer qrMessageProducer = new QrMessageProducer();
 
     public Patient authenticate(String username, String password) throws SQLException {
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
@@ -1669,8 +2070,19 @@ public class PatientService {
             }
         }
 
+
         if (patient.getId() > 0) {
-            ensureQrCodeSilently(patient);
+            try {
+                qrMessageProducer.publishPatientQrRequest(
+                        patient.getId(),
+                        patient.getNom(),
+                        patient.getPrenom()
+                );
+            } catch (Exception e) {
+                System.err.println("[PatientService] Publication RabbitMQ impossible pour patient "
+                        + patient.getId() + ", repli local : " + e.getMessage());
+                ensureQrCodeSilently(patient);
+            }
         }
     }
 

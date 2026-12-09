@@ -8,8 +8,10 @@ import framework.util.DatabaseConnection;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+import com.example.sante.messaging.QrMessageProducer;
 
 public class PatientService {
+    private final QrMessageProducer qrMessageProducer = new QrMessageProducer();
 
     public Patient authenticate(String username, String password) throws SQLException {
         String sql = "SELECT p.*, r.id AS r_id, r.libelle AS r_libelle " +
@@ -95,8 +97,19 @@ public class PatientService {
             }
         }
 
+
         if (patient.getId() > 0) {
-            ensureQrCodeSilently(patient);
+            try {
+                qrMessageProducer.publishPatientQrRequest(
+                        patient.getId(),
+                        patient.getNom(),
+                        patient.getPrenom()
+                );
+            } catch (Exception e) {
+                System.err.println("[PatientService] Publication RabbitMQ impossible pour patient "
+                        + patient.getId() + ", repli local : " + e.getMessage());
+                ensureQrCodeSilently(patient);
+            }
         }
     }
 
