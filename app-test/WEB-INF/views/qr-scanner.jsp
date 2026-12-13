@@ -13,6 +13,7 @@
     <strong>Mon espace santé</strong>
     <nav>
         <a href="${pageContext.request.contextPath}/patients">Patients</a>
+        <a href="${pageContext.request.contextPath}/employe-list">Employés</a>
         <a href="${pageContext.request.contextPath}/medicaments">Médicaments</a>
         <a href="${pageContext.request.contextPath}/patient-logout">Déconnexion</a>
     </nav>
@@ -20,6 +21,21 @@
 <main>
     <p class="muted">Dossier patient</p>
     <h1>Scanner un QR code</h1>
+    <section class="panel">
+        <h2>Importer un QR code JPEG</h2>
+        <% if (request.getAttribute("erreur") != null) { %>
+        <p class="error"><%= h(request.getAttribute("erreur")) %></p>
+        <% } %>
+        <form action="${pageContext.request.contextPath}/qr-scanner/upload"
+              method="post" enctype="multipart/form-data">
+            <div class="field">
+                <label for="qrImage">Image JPEG du QR code patient</label>
+                <input id="qrImage" name="qrImage" type="file" accept=".jpg,.jpeg,image/jpeg" required>
+            </div>
+            <p class="muted">L'image est analysée pour ouvrir le dossier correspondant. Maximum 10 Mo.</p>
+            <button type="submit">Analyser et ouvrir le dossier</button>
+        </form>
+    </section>
     <section class="panel">
         <p>Autorisez la caméra puis présentez le QR code du patient. Vous pouvez aussi saisir son identifiant.</p>
         <div class="actions">
@@ -60,7 +76,11 @@
         }
         scanning = false;
         stopCamera();
-        window.location.assign(dossierBase + encodeURIComponent(match[1]));
+        const isEmployee = /employe-dossier|employ[eé]\s*:/i.test(value);
+        const dossierRoute = isEmployee
+            ? "<%= request.getContextPath() %>/employe-dossier?id="
+            : dossierBase;
+        window.location.assign(dossierRoute + encodeURIComponent(match[1]));
         return true;
     }
 

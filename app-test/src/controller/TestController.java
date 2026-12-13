@@ -7,12 +7,18 @@ import framework.util.FileUpload;
 import framework.util.ModelView;
 import framework.annotation.Auth;
 import framework.annotation.UrlMapping;
+import framework.util.DatabaseConnection;
 import framework.util.MySession;
+import com.example.sante.util.QrCodeManager;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.example.entreprise.service.EmployeService;
 import com.example.entreprise.entity.*;
 
 @Controller
@@ -38,14 +44,37 @@ public class TestController {
     }
 
     @Get("/employe-list")
-    public ModelView listEmploye() {
-        ModelView mv = new ModelView("employe-list.jsp");
-        
-        mv.addItem("titre", "Liste des Employés");
-        mv.addItem("message", "Bienvenue sur la page de gestion des employés !");
-        List<String> employes = EmployeService.listEmployes();
+    public ModelView listEmploye() throws Exception {
+        String sql = "SELECT e.id, e.nom, e.prenom, e.email, e.poste, e.date_embauche, a.addresse "
+                + "FROM employe e LEFT JOIN addresse a ON a.id = e.addresse_id ORDER BY e.id";
+        List<Map<String, Object>> employes = new ArrayList<>();
+        try (Connection connection = DatabaseConnection.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql);
+                ResultSet resultSet = statement.executeQuery()) {
+            while (resultSet.next()) {
+                int id = resultSet.getInt("id");
+                String nom = resultSet.getString("nom");
+                String prenom = resultSet.getString("prenom");
+                String qrContent = QrCodeManager.formatEmployeQrContent(id, nom, prenom);
+                QrCodeManager.ensureEmployeQrCodeExists(id, qrContent);
+
+                Map<String, Object> employe = new HashMap<>();
+                employe.put("id", id);
+                employe.put("nom", nom);
+                employe.put("prenom", prenom);
+                employe.put("email", resultSet.getString("email"));
+                employe.put("poste", resultSet.getString("poste"));
+                employe.put("dateEmbauche", resultSet.getObject("date_embauche"));
+                employe.put("addresse", resultSet.getString("addresse"));
+                employe.put("qrImage", QrCodeManager.getEmployeQrCodeDataUri(id));
+                employes.add(employe);
+            }
+        }
+
+        ModelView mv = new ModelView("employe-list-qr.jsp");
+        mv.addItem("titre", "Liste des employés");
+        mv.addItem("message", "Ouvrez une fiche depuis le lien ou le QR code correspondant.");
         mv.addItem("employes", employes);
-        
         return mv;
     }
 

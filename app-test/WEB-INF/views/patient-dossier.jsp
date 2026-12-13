@@ -52,7 +52,7 @@
             <a href="${pageContext.request.contextPath}/patient-dossier?id=<%= patient.getId() %>"
                aria-label="Ouvrir le dossier du patient">
                 <img class="qr"
-                     src="http://localhost:8000/id/patient/<%= patient.getId() %>"
+                     src="<%= h(request.getAttribute("qrImage")) %>"
                      alt="QR code du patient #<%= patient.getId() %>">
             </a>
             <p class="muted">Cliquez sur le QR code pour revenir à cette fiche.</p>

@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.io.IOException;
+import java.util.Base64;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +20,12 @@ import java.util.Map;
 public class QrCodeManager {
 
     private static final String BASE_DIR = "/home/andrianandrainy/temp/qrcode-data";
+    private static final String PATIENT_DOSSIER_URL_PROPERTY = "sante.patient.dossier-url";
+    private static final String DEFAULT_PATIENT_DOSSIER_URL =
+            "http://localhost:8080/app-test/patient-dossier";
+    private static final String EMPLOYE_DOSSIER_URL_PROPERTY = "sante.employe.dossier-url";
+    private static final String DEFAULT_EMPLOYE_DOSSIER_URL =
+            "http://localhost:8080/app-test/employe-dossier";
 
     public static Path getQrCodePath(int idPatient) {
         return Paths.get(
@@ -29,6 +37,15 @@ public class QrCodeManager {
                 idPatient + "-qrcode.jpeg");
     }
 
+    public static String getPatientQrCodeDataUri(int idPatient) throws IOException {
+        Path qrCodePath = getQrCodePath(idPatient);
+        if (Files.notExists(qrCodePath)) {
+            return null;
+        }
+        return "data:image/jpeg;base64,"
+                + Base64.getEncoder().encodeToString(Files.readAllBytes(qrCodePath));
+    }
+
     public static Path getEmployeQrCodePath(int idEmploye) {
         return Paths.get(
                 BASE_DIR,
@@ -38,39 +55,65 @@ public class QrCodeManager {
                 idEmploye + "-qrcode.jpeg");
     }
 
+    public static String getEmployeQrCodeDataUri(int idEmploye) throws IOException {
+        Path qrCodePath = getEmployeQrCodePath(idEmploye);
+        if (Files.notExists(qrCodePath)) {
+            return null;
+        }
+        return "data:image/jpeg;base64,"
+                + Base64.getEncoder().encodeToString(Files.readAllBytes(qrCodePath));
+    }
+
     public static String formatPatientQrContent(int idPatient, String nom, String prenom) {
-        String safeNom = nom != null ? nom.trim() : "";
-        String safePrenom = prenom != null ? prenom.trim() : "";
-        String fullName = (safeNom + " " + safePrenom).trim();
-        return "Patient: " + fullName + " | ID: " + idPatient + "-QRcode";
+        String dossierUrl = System.getProperty(PATIENT_DOSSIER_URL_PROPERTY, DEFAULT_PATIENT_DOSSIER_URL);
+        String separator = dossierUrl.contains("?") ? "&" : "?";
+        return dossierUrl + separator + "id=" + idPatient;
+    }
+
+    public static String formatEmployeQrContent(int idEmploye, String nom, String prenom) {
+        String dossierUrl = System.getProperty(EMPLOYE_DOSSIER_URL_PROPERTY, DEFAULT_EMPLOYE_DOSSIER_URL);
+        String separator = dossierUrl.contains("?") ? "&" : "?";
+        return dossierUrl + separator + "id=" + idEmploye;
     }
 
     public static Path generatePatientQrCode(int idPatient, String content) throws Exception {
         Path targetFile = getQrCodePath(idPatient);
         writeQrCodeJpeg(targetFile, content, 300, 300);
+        Files.writeString(getPatientQrPayloadPath(idPatient), content, StandardCharsets.UTF_8);
         return targetFile;
     }
 
     public static Path ensurePatientQrCodeExists(int idPatient, String content) throws Exception {
         Path targetFile = getQrCodePath(idPatient);
-        if (Files.notExists(targetFile)) {
-            return generatePatientQrCode(idPatient, content);
+        Path payloadFile = getPatientQrPayloadPath(idPatient);
+        if (Files.isRegularFile(targetFile) && Files.isRegularFile(payloadFile)
+                && Files.readString(payloadFile, StandardCharsets.UTF_8).equals(content)) {
+            return targetFile;
         }
-        return targetFile;
+        return generatePatientQrCode(idPatient, content);
     }
 
     public static boolean deletePatientQrCode(int idPatient) throws Exception {
         Path targetFile = getQrCodePath(idPatient);
         boolean deleted = Files.deleteIfExists(targetFile);
+        Files.deleteIfExists(getPatientQrPayloadPath(idPatient));
         deleteEmptyParentsUpToBase(targetFile.getParent());
         return deleted;
     }
 
+    private static Path getPatientQrPayloadPath(int idPatient) {
+        return getQrCodePath(idPatient).resolveSibling(idPatient + "-qrcode.payload");
+    }
+
     public static Path ensureEmployeQrCodeExists(int idEmploye, String content) throws Exception {
         Path targetFile = getEmployeQrCodePath(idEmploye);
-        if (Files.notExists(targetFile)) {
-            writeQrCodeJpeg(targetFile, content, 300, 300);
+        Path payloadFile = targetFile.resolveSibling(idEmploye + "-qrcode.payload");
+        if (Files.isRegularFile(targetFile) && Files.isRegularFile(payloadFile)
+                && Files.readString(payloadFile, StandardCharsets.UTF_8).equals(content)) {
+            return targetFile;
         }
+        writeQrCodeJpeg(targetFile, content, 300, 300);
+        Files.writeString(payloadFile, content, StandardCharsets.UTF_8);
         return targetFile;
     }
 
@@ -85,7 +128,9 @@ public class QrCodeManager {
             }
             Integer id = extractIdIfPresent(emp);
             int targetId = (id != null && id > 0) ? id : index;
-            ensureEmployeQrCodeExists(targetId, "Employe: " + emp.toString() + " | ID: " + targetId + "-QRcode");
+            String nom = extractStringIfPresent(emp, "getNom");
+            String prenom = extractStringIfPresent(emp, "getPrenom");
+            ensureEmployeQrCodeExists(targetId, formatEmployeQrContent(targetId, nom, prenom));
             index++;
         }
     }
@@ -115,6 +160,15 @@ public class QrCodeManager {
         } catch (Exception ignored) {
         }
         return null;
+    }
+
+    private static String extractStringIfPresent(Object obj, String methodName) {
+        try {
+            Object value = obj.getClass().getMethod(methodName).invoke(obj);
+            return value == null ? "" : value.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private static void deleteEmptyParentsUpToBase(Path dir) {

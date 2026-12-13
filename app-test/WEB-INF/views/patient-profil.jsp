@@ -14,11 +14,12 @@
     <p><a href="${pageContext.request.contextPath}/patient-logout">Déconnexion</a></p>
     <p>
     QR Code :
-    <a href="http://localhost:8000/id/patient/${patient.id}" target="_blank">
-        <img src="http://localhost:8000/id/patient/${patient.id}"
+    <a href="${pageContext.request.contextPath}/patient-dossier?id=${patient.id}">
+        <img src="${qrImage}"
              alt="QR Code Patient #${patient.id}"
              width="120" height="120" />
     </a>
 </p>
+<p><a href="${pageContext.request.contextPath}/patient-dossier?id=${patient.id}">Ouvrir mon dossier et mon historique médical</a></p>
 </body>
 </html>
