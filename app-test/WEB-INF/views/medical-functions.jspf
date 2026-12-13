@@ -1,0 +1,17 @@
+<%!
+    private String h(Object value) {
+        if (value == null) {
+            return "";
+        }
+        return value.toString()
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
+    }
+    private boolean truthy(Object value) {
+        return Boolean.TRUE.equals(value) || "1".equals(String.valueOf(value))
+                || "true".equalsIgnoreCase(String.valueOf(value));
+    }
+%>
